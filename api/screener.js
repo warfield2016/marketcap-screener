@@ -1,0 +1,173 @@
+// Vercel serverless function: GET /api/screener
+// Pulls the NASDAQ stock screener (covers NASDAQ, NYSE and NYSE American/AMEX),
+// filters by market-cap range, returns JSON (or CSV with ?format=csv).
+//
+// Query params:
+//   min        minimum market cap in $millions (default 10)
+//   max        maximum market cap in $millions (default 300)
+//   exchanges  comma list of nasdaq,nyse,amex (default all three)
+//   sector     optional exact sector name (case-insensitive)
+//   format     "json" (default) or "csv"
+
+const EXCHANGE_LABEL = { nasdaq: "NASDAQ", nyse: "NYSE", amex: "AMEX" };
+
+const BROWSER_HEADERS = {
+  "User-Agent":
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 " +
+    "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+  Accept: "application/json, text/plain, */*",
+  "Accept-Language": "en-US,en;q=0.9",
+  Referer: "https://www.nasdaq.com/market-activity/stocks/screener",
+  Origin: "https://www.nasdaq.com",
+};
+
+const OUTPUT_COLUMNS = [
+  "Symbol", "Company", "Exchange", "MarketCap", "MarketCap_Display",
+  "LastSale", "Sector", "Industry", "Country", "IPOYear", "NasdaqURL",
+];
+
+function parseMoney(v) {
+  if (v == null) return null;
+  let s = String(v).trim();
+  if (["", "NA", "N/A", "--", "—"].includes(s)) return null;
+  s = s.replace(/\$/g, "").replace(/,/g, "").trim();
+  if (s === "" || s === "0" || s === "0.00") return s.startsWith("0") ? 0 : null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+function humanCap(v) {
+  if (v == null) return "";
+  if (v >= 1e9) return "$" + (v / 1e9).toFixed(2) + "B";
+  if (v >= 1e6) return "$" + (v / 1e6).toFixed(1) + "M";
+  return "$" + Math.round(v).toLocaleString("en-US");
+}
+
+function extractRows(payload) {
+  const d = (payload && payload.data) || {};
+  if (Array.isArray(d.rows)) return d.rows;
+  if (d.table && Array.isArray(d.table.rows)) return d.table.rows;
+  return [];
+}
+
+// Best-effort: grab Akamai cookies from the screener page so the API call
+// looks like it came from a real browser session.
+async function warmCookies() {
+  try {
+    const r = await fetch(
+      "https://www.nasdaq.com/market-activity/stocks/screener",
+      { headers: BROWSER_HEADERS }
+    );
+    const jar =
+      (r.headers.getSetCookie && r.headers.getSetCookie()) ||
+      (r.headers.get("set-cookie") ? [r.headers.get("set-cookie")] : []);
+    return jar.map((c) => c.split(";")[0]).join("; ");
+  } catch (_) {
+    return "";
+  }
+}
+
+async function fetchExchange(ex, cookie) {
+  const url =
+    "https://api.nasdaq.com/api/screener/stocks?tableonly=true&download=true&exchange=" +
+    ex;
+  const headers = Object.assign({}, BROWSER_HEADERS);
+  if (cookie) headers.Cookie = cookie;
+  const r = await fetch(url, { headers });
+  if (!r.ok) {
+    const err = new Error("upstream HTTP " + r.status + " for " + ex);
+    err.status = r.status;
+    throw err;
+  }
+  return extractRows(await r.json());
+}
+
+function toCSV(rows) {
+  const esc = (v) => {
+    const s = String(v == null ? "" : v);
+    return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  };
+  const lines = [OUTPUT_COLUMNS.join(",")];
+  for (const r of rows) lines.push(OUTPUT_COLUMNS.map((c) => esc(r[c])).join(","));
+  return lines.join("\n");
+}
+
+module.exports = async (req, res) => {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  const q = req.query || {};
+  const minM = parseFloat(q.min);
+  const maxM = parseFloat(q.max);
+  const min = (Number.isFinite(minM) ? minM : 10) * 1e6;
+  const max = (Number.isFinite(maxM) ? maxM : 300) * 1e6;
+  const sector = (q.sector || "").trim().toLowerCase();
+  const format = (q.format || "json").toLowerCase();
+
+  let exchanges = String(q.exchanges || "nasdaq,nyse,amex")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter((s) => EXCHANGE_LABEL[s]);
+  if (!exchanges.length) exchanges = ["nasdaq", "nyse", "amex"];
+
+  try {
+    const cookie = await warmCookies();
+    const results = await Promise.all(
+      exchanges.map(async (ex) => ({ ex, rows: await fetchExchange(ex, cookie) }))
+    );
+
+    const seen = new Set();
+    const out = [];
+    for (const { ex, rows } of results) {
+      for (const raw of rows) {
+        const sym = (raw.symbol || "").trim();
+        if (!sym || seen.has(sym)) continue;
+        const cap = parseMoney(raw.marketCap != null ? raw.marketCap : raw.marketcap);
+        if (cap == null || cap <= 0) continue;
+        if (cap < min || cap > max) continue;
+        const sec = (raw.sector || "").trim();
+        if (sector && sec.toLowerCase() !== sector) continue;
+        seen.add(sym);
+        out.push({
+          Symbol: sym,
+          Company: (raw.name || "").trim(),
+          Exchange: EXCHANGE_LABEL[ex],
+          MarketCap: cap,
+          MarketCap_Display: humanCap(cap),
+          LastSale: (raw.lastsale || "").trim(),
+          Sector: sec,
+          Industry: (raw.industry || "").trim(),
+          Country: (raw.country || "").trim(),
+          IPOYear: (raw.ipoyear || "").trim(),
+          NasdaqURL: raw.url ? "https://www.nasdaq.com" + raw.url : "",
+        });
+      }
+    }
+    out.sort((a, b) => b.MarketCap - a.MarketCap);
+
+    if (format === "csv") {
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader(
+        "Content-Disposition",
+        'attachment; filename="nasdaq_screen_' + (q.min || 10) + "-" + (q.max || 300) + 'M.csv"'
+      );
+      return res.status(200).send(toCSV(out));
+    }
+
+    return res.status(200).json({
+      count: out.length,
+      min,
+      max,
+      exchanges: exchanges.map((e) => EXCHANGE_LABEL[e]),
+      generatedAt: new Date().toISOString(),
+      rows: out,
+    });
+  } catch (e) {
+    return res.status(502).json({
+      error: "Could not load data from NASDAQ.",
+      detail: String((e && e.message) || e),
+      upstreamStatus: (e && e.status) || null,
+      hint:
+        "NASDAQ may be blocking this server's IP address. Try again in a moment, " +
+        "or use the local Python tool, which fetches over your own connection.",
+    });
+  }
+};

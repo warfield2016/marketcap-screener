@@ -1,0 +1,127 @@
+// Vercel serverless function: GET /api/lookup?ticker=XYZ
+// Live single-company enrichment from SEC (contacts, financials, filing-index)
+// plus a best-effort NASDAQ quote. Mirrors the local enrich/verify tools.
+
+const SEC_UA = "MarketCapScreener/1.0 (contact@example.com)";
+const SEC_H = { "User-Agent": SEC_UA, "Accept": "application/json" };
+
+let TMAP = null; // cached across warm invocations
+
+async function fetchT(url, opts, ms) { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms || 12000); try { return await fetch(url, Object.assign({ signal: c.signal }, opts || {})); } finally { clearTimeout(t); } }
+async function jget(url, headers, ms) {
+  const r = await fetchT(url, { headers }, ms);
+  if (!r.ok) { const e = new Error("HTTP " + r.status); e.status = r.status; throw e; }
+  return r.json();
+}
+
+async function tickerMap() {
+  if (TMAP) return TMAP;
+  const d = await jget("https://www.sec.gov/files/company_tickers.json", SEC_H, 12000);
+  const m = {};
+  for (const k in d) { const t = (d[k].ticker || "").toUpperCase(); if (t) m[t] = d[k].cik_str; }
+  TMAP = m; return m;
+}
+
+const norm = (s) => (s || "").toUpperCase().trim().replace(/[\/.]/g, "-");
+
+// ---- XBRL helpers (US-GAAP + IFRS) ----
+const C = {
+  Cash: [["CashAndCashEquivalentsAtCarryingValue", "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents", "Cash"], ["CashAndCashEquivalents"], "i"],
+  TotalAssets: [["Assets"], ["Assets"], "i"],
+  TotalLiabilities: [["Liabilities"], ["Liabilities"], "i"],
+  Equity: [["StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"], ["Equity", "EquityAttributableToOwnersOfParent"], "i"],
+  Revenue: [["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "SalesRevenueNet"], ["Revenue", "RevenueFromContractsWithCustomers"], "d"],
+  NetIncome: [["NetIncomeLoss", "ProfitLoss"], ["ProfitLoss"], "d"],
+  RnD: [["ResearchAndDevelopmentExpense"], ["ResearchAndDevelopmentExpense"], "d"],
+  OpCashFlow: [["NetCashProvidedByUsedInOperatingActivities"], ["CashFlowsFromUsedInOperatingActivities"], "d"],
+};
+function pickUnits(node) {
+  const u = node.units || {};
+  if (u.USD) return [u.USD, "USD"];
+  for (const k in u) if (k.length === 3) return [u[k], k];
+  for (const k in u) return [u[k], k];
+  return [null, null];
+}
+function latestInstant(arr) { let b = null; for (const f of arr) { if (!f.end) continue; const k = f.end + "|" + (f.fy || 0); if (!b || k > b.k) b = { k, v: f.val }; } return b ? b.v : null; }
+function latestAnnual(arr) {
+  const c = [];
+  for (const f of arr) { if (!f.end) continue; let days = null; if (f.start) { days = (Date.parse(f.end) - Date.parse(f.start)) / 86400000; } const an = f.fp === "FY" || (days !== null && days >= 330 && days <= 400); c.push([an ? 1 : 0, f.end, f.fy || 0, f.val]); }
+  if (!c.length) return null; c.sort((a, b) => (b[0] - a[0]) || (a[1] < b[1] ? 1 : -1) || (b[2] - a[2])); return c[0][3];
+}
+function getConcept(facts, def) {
+  const [g, i, kind] = def; const f = facts.facts || {};
+  for (const [tax, names] of [["us-gaap", g], ["ifrs-full", i]]) {
+    const nodes = f[tax] || {};
+    for (const nm of names) { const node = nodes[nm]; if (!node) continue; const [arr, cur] = pickUnits(node); if (!arr) continue; const v = kind === "i" ? latestInstant(arr) : latestAnnual(arr); if (v !== null && v !== undefined) return [v, cur]; }
+  }
+  return [null, null];
+}
+
+function within(d, days) { try { return (Date.now() - Date.parse(d)) / 86400000 <= days; } catch (e) { return false; } }
+
+function scanFilings(sub) {
+  const rec = ((sub.filings || {}).recent) || {};
+  const forms = rec.form || [], dates = rec.filingDate || [], items = rec.items || [], accs = rec.accessionNumber || [], docs = rec.primaryDocument || [];
+  const out = { latest10K: null, tenKUrl: "", shelfS3: "", offering424B: "", delist8K: "", lateNT: "" };
+  for (let i = 0; i < forms.length; i++) {
+    const u = (forms[i] || "").toUpperCase(), d = dates[i] || "", it = items[i] || "";
+    if (u.startsWith("10-K") && !u.endsWith("/A") && !out.latest10K) {
+      out.latest10K = d;
+      const acc = (accs[i] || "").replace(/-/g, "");
+      if (acc) out.tenKUrl = "https://www.sec.gov/Archives/edgar/data/" + parseInt(sub.cik, 10) + "/" + acc + "/" + (docs[i] || "");
+    }
+    if (u.startsWith("S-3") && !out.shelfS3 && within(d, 1100)) out.shelfS3 = d;
+    if (u.startsWith("424B") && !out.offering424B && within(d, 550)) out.offering424B = d;
+    if (u === "8-K" && (it || "").includes("3.01") && !out.delist8K && within(d, 760)) out.delist8K = d;
+    if (u.startsWith("NT ") && !out.lateNT && within(d, 760)) out.lateNT = d;
+  }
+  return out;
+}
+
+async function nasdaqQuote(sym) {
+  try {
+    const r = await fetchT("https://api.nasdaq.com/api/quote/" + sym + "/info?assetclass=stocks", {
+      headers: { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/124 Safari/537.36", "Accept": "application/json", "Origin": "https://www.nasdaq.com", "Referer": "https://www.nasdaq.com/" }
+    }, 7000);
+    if (!r.ok) return null; const j = await r.json(); const d = (j.data || {});
+    return { price: ((d.primaryData || {}).lastSalePrice) || "", marketCap: d.marketCap || "" };
+  } catch (e) { return null; }
+}
+
+module.exports = async (req, res) => {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  const ticker = norm((req.query || {}).ticker);
+  if (!ticker) return res.status(400).json({ error: "pass ?ticker=SYMBOL" });
+  try {
+    const m = await tickerMap();
+    const cik = m[ticker];
+    if (!cik) return res.status(404).json({ error: "ticker not found in SEC map: " + ticker });
+    const cik10 = String(cik).padStart(10, "0");
+    const [sub, facts, quote] = await Promise.all([
+      jget("https://data.sec.gov/submissions/CIK" + cik10 + ".json", SEC_H, 9000),
+      jget("https://data.sec.gov/api/xbrl/companyfacts/CIK" + cik10 + ".json", SEC_H, 15000).catch(() => ({})),
+      nasdaqQuote(ticker),
+    ]);
+    const addr = ((sub.addresses || {}).business) || {};
+    const fin = {}; let cur = "USD";
+    for (const k in C) { const [v, c] = getConcept(facts, C[k]); fin[k] = v; if (c && k === "Cash") cur = c; }
+    let runway = null;
+    if (fin.Cash != null && fin.OpCashFlow != null && fin.OpCashFlow < 0) runway = +(fin.Cash / (Math.abs(fin.OpCashFlow) / 12)).toFixed(1);
+    const fl = scanFilings(sub);
+    res.setHeader("Cache-Control", "s-maxage=3600");
+    return res.status(200).json({
+      ticker, cik: cik10, name: sub.name || "", sic: sub.sicDescription || "",
+      exchanges: (sub.exchanges || []).join(", "), website: sub.website || "",
+      phone: sub.phone || "", reportingCurrency: cur,
+      emailGuess: (function (s) { if (!s) return ""; try { var h = String(s).replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/^www\./, ""); return h.indexOf(".") > 0 ? "ir@" + h : ""; } catch (e) { return ""; } })(sub.website),
+      emailNote: sub.website ? "guessed from website domain, not verified" : "no website on file",
+      hq: { street: [addr.street1, addr.street2].filter(Boolean).join(" "), city: addr.city || "", state: addr.stateOrCountry || "", zip: addr.zipCode || "" },
+      quote: quote || { price: "", marketCap: "" },
+      financials: fin, runwayMonths: runway,
+      filings: fl,
+      secUrl: "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=" + cik10,
+    });
+  } catch (e) {
+    return res.status(502).json({ error: "lookup failed", detail: String((e && e.message) || e) });
+  }
+};

@@ -1,0 +1,6 @@
+{
+  "name": "nasdaq-marketcap-screener",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Web screener for US-listed companies by market cap (NASDAQ/NYSE/AMEX)."
+}

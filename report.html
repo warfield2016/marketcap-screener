@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Company Report</title>
+<style>
+  :root{--card:#fff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--accent:#2563eb;--chip:#f1f5f9}
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--ink);background:#f8fafc}
+  header{background:linear-gradient(120deg,#0f172a,#1e3a8a);color:#fff;padding:22px 20px}
+  .wrap{max-width:980px;margin:0 auto;padding:0 18px}
+  h1{margin:0 0 2px;font-size:20px}header p{margin:0;color:#cbd5e1;font-size:13px}
+  nav{background:#0b1220;padding:0 20px}nav .wrap{display:flex;gap:4px;max-width:1280px}
+  nav a{color:#cbd5e1;text-decoration:none;padding:11px 14px;font-size:13.5px;font-weight:600;border-bottom:3px solid transparent}
+  nav a:hover{color:#fff}nav a.active{color:#fff;border-bottom-color:#3b82f6}
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:16px auto;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+  input{padding:10px 12px;border:1px solid var(--line);border-radius:8px;font-size:16px;text-transform:uppercase;width:190px}
+  button{cursor:pointer;border:0;border-radius:8px;padding:10px 16px;font-size:14px;font-weight:600;background:var(--accent);color:#fff}
+  button.ghost{background:var(--chip);color:var(--ink)}
+  .status{color:var(--muted);font-size:13px;margin:10px 0;min-height:18px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media(max-width:680px){.grid{grid-template-columns:1fr}}
+  .sec h3{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#475569}
+  .kv{display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px dashed #eef2f7;font-size:13.5px}
+  .kv span:first-child{color:#475569}.kv b{font-variant-numeric:tabular-nums;text-align:right}
+  .flag{display:inline-block;background:#fee2e2;color:#b91c1c;border-radius:6px;padding:2px 8px;font-size:12px;margin:2px 4px 2px 0}
+  .ok{background:#dcfce7;color:#166534}
+  a{color:var(--accent);text-decoration:none}.err{color:#b91c1c}
+  .big{font-size:22px;font-weight:700}
+  .muted{color:var(--muted)}.tag{font-size:11px;color:#64748b;font-weight:400}
+  .biz{white-space:pre-wrap;font-size:13.5px;color:#1f2937;max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:12px;background:#fcfdff}
+  .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  @media print{nav,.noprint{display:none!important}header{background:#0f172a!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}.panel{break-inside:avoid;box-shadow:none}body{background:#fff}}
+</style>
+</head>
+<body>
+<header><div class="wrap"><h1>Company Report</h1><p>Live pull from SEC and NASDAQ: contacts, financials, filings, and the 10-K business description. Export to PDF or CSV.</p></div></header>
+<nav><div class="wrap">
+  <a href="/">NASDAQ Screener</a>
+  <a href="/report.html" class="active">Company Report</a>
+</div></nav>
+<div class="wrap">
+  <div class="panel noprint">
+    <div class="toolbar">
+      <input id="t" placeholder="Ticker e.g. ACU" />
+      <button id="go">Build report</button>
+      <button id="pdf" class="ghost" disabled>Download PDF</button>
+      <button id="csv" class="ghost" disabled>Download CSV</button>
+    </div>
+    <div id="status" class="status">Enter a ticker and press Build report.</div>
+  </div>
+  <div id="out"></div>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+let CUR={};
+function money(v){ if(v==null||v==='')return '—'; v=+v; const s=v<0?'-':''; const a=Math.abs(v); if(a>=1e9)return s+'$'+(a/1e9).toFixed(2)+'B'; if(a>=1e6)return s+'$'+(a/1e6).toFixed(1)+'M'; if(a>=1e3)return s+'$'+Math.round(a).toLocaleString(); return s+'$'+a; }
+function kv(k,v,tag){return `<div class="kv"><span>${k}${tag?` <span class="tag">${tag}</span>`:''}</span><b>${v}</b></div>`;}
+function esc(s){return String(s==null?'':s).replace(/</g,'&lt;');}
+
+async function build(){
+  const t=($('#t').value||'').trim().toUpperCase(); if(!t)return;
+  $('#go').disabled=true; $('#pdf').disabled=true; $('#csv').disabled=true;
+  $('#status').textContent='Pulling SEC + NASDAQ data for '+t+'…'; $('#out').innerHTML='';
+  try{
+    const r=await fetch('/api/lookup?ticker='+encodeURIComponent(t)); const d=await r.json();
+    if(!r.ok) throw new Error(d.detail||d.error||('HTTP '+r.status));
+    CUR={d, business:null};
+    const f=d.financials||{}, fl=d.filings||{}, q=d.quote||{};
+    const cur=d.reportingCurrency||'USD'; const cu=v=>cur==='USD'?money(v):(v==null?'—':cur+' '+Math.round(v).toLocaleString());
+    const flags=[];
+    if(fl.shelfS3) flags.push(`<span class="flag">shelf S-3 ${fl.shelfS3}</span>`);
+    if(fl.offering424B) flags.push(`<span class="flag">offering 424B ${fl.offering424B}</span>`);
+    if(fl.delist8K) flags.push(`<span class="flag">delisting 8-K ${fl.delist8K}</span>`);
+    if(fl.lateNT) flags.push(`<span class="flag">late filing ${fl.lateNT}</span>`);
+    if(!flags.length) flags.push(`<span class="flag ok">no recent shelf / offering / deficiency on file</span>`);
+    const addr=[d.hq.street,d.hq.city,d.hq.state,d.hq.zip].filter(Boolean).join(', ')||'—';
+    $('#out').innerHTML=`
+      <div class="panel">
+        <div class="big">${esc(d.name||t)} <span class="muted" style="font-size:14px">(${esc(t)}${d.exchanges?' · '+esc(d.exchanges):''})</span></div>
+        <div class="muted" style="margin:2px 0 12px">${esc(d.sic||'')}</div>
+        <div class="grid">
+          <div class="sec">
+            <h3>Contacts</h3>
+            ${kv('Phone', esc(d.phone)||'—','SEC filing')}
+            ${kv('HQ', esc(addr),'SEC filing')}
+            ${kv('Website', d.website?`<a href="${esc(d.website)}" target="_blank" rel="noopener">${esc(d.website)}</a>`:'—')}
+            ${kv('IR email', d.emailGuess?esc(d.emailGuess):'—', esc(d.emailNote||''))}
+            ${kv('SEC filings', `<a href="${esc(d.secUrl)}" target="_blank" rel="noopener">EDGAR ↗</a>`)}
+            ${kv('Latest 10-K', fl.tenKUrl?`<a href="${esc(fl.tenKUrl)}" target="_blank" rel="noopener">${esc(fl.latest10K||'open')} ↗</a>`:esc(fl.latest10K||'—'))}
+          </div>
+          <div class="sec">
+            <h3>Market</h3>
+            ${kv('Price', q.price?('$'+esc(q.price)):'—','NASDAQ')}
+            ${kv('Market cap', q.marketCap?('$'+(+q.marketCap).toLocaleString()):'—','NASDAQ')}
+            ${kv('Reporting currency', esc(cur))}
+            <h3 style="margin-top:12px">Capital-markets activity</h3>
+            <div>${flags.join(' ')}</div>
+          </div>
+          <div class="sec">
+            <h3>Financials — latest filed <span class="tag">SEC XBRL</span></h3>
+            ${kv('Cash & equivalents', cu(f.Cash))}
+            ${kv('Total liabilities', cu(f.TotalLiabilities))}
+            ${kv('Total assets', cu(f.TotalAssets))}
+            ${kv('Equity', cu(f.Equity))}
+            ${kv('Revenue (FY)', cu(f.Revenue))}
+            ${kv('Net income (FY)', cu(f.NetIncome))}
+            ${kv('R&D (FY)', cu(f.RnD))}
+            ${kv('Operating cash flow', cu(f.OpCashFlow))}
+            ${kv('Cash runway', d.runwayMonths!=null?(d.runwayMonths+' mo'):'—')}
+          </div>
+          <div class="sec">
+            <h3>Business description <span class="tag">10-K Item 1</span></h3>
+            <div id="bizbox" class="muted">Not loaded yet.</div>
+            <button id="loadbiz" class="ghost noprint" style="margin-top:8px">Load business description</button>
+          </div>
+        </div>
+        <div class="muted" style="font-size:11.5px;margin-top:10px">Phone and HQ are the company's stated values from SEC filings. IR email is a best-effort guess from the website domain and is not verified. Market cap and price are from NASDAQ and may lag. Financials are the latest values tagged in SEC XBRL. Not investment advice.</div>
+      </div>
+      <div class="panel noprint">
+        <button id="loadDeep" class="ghost">Load deep data — liabilities, cash, costs, 90-day volume, exec pay</button>
+        <span id="deepStatus" class="status" style="margin-left:8px"></span>
+      </div>
+      <div id="deepOut"></div>`;
+    $('#status').textContent='';
+    $('#pdf').disabled=false; $('#csv').disabled=false;
+    $('#loadbiz').onclick=loadBiz;
+    $('#loadDeep').onclick=loadDeep;
+  }catch(e){ $('#status').innerHTML='<span class="err">'+esc(e.message||e)+'</span>'; }
+  finally{ $('#go').disabled=false; }
+}
+async function loadBiz(){
+  const t=(CUR.d&&CUR.d.ticker)||''; if(!t)return;
+  const btn=$('#loadbiz'); btn.disabled=true; btn.textContent='Loading 10-K…';
+  $('#bizbox').textContent='Fetching the latest 10-K and isolating Item 1…';
+  try{
+    const r=await fetch('/api/tenk?ticker='+encodeURIComponent(t)); const d=await r.json();
+    if(!r.ok) throw new Error(d.detail||d.error||('HTTP '+r.status));
+    CUR.business=d.business||''; CUR.tenKUrl=d.tenKUrl||''; CUR.employees=d.employees||null;
+    const note=(d.isolated?'':'Could not isolate Item 1 cleanly; showing the opening of the filing. ')+(d.truncated?'Truncated — open the full 10-K for the rest.':'');
+    const emp=d.employees?`<div class="kv"><span>Employees <span class="tag">10-K</span></span><b>${(+d.employees.count).toLocaleString()}</b></div>`:'';
+    $('#bizbox').innerHTML=`${emp}${d.tenKUrl?`<div style="margin-bottom:6px"><a href="${esc(d.tenKUrl)}" target="_blank" rel="noopener">Full 10-K ${esc(d.tenKDate||'')} ↗</a></div>`:''}<div class="biz">${esc(d.business||'(empty)')}</div>${note?`<div class="tag" style="margin-top:6px">${esc(note)}</div>`:''}`;
+    btn.style.display='none';
+  }catch(e){ $('#bizbox').innerHTML='<span class="err">'+esc(e.message||e)+'</span>'; btn.disabled=false; btn.textContent='Retry'; }
+}
+function downloadCSV(){
+  const d=CUR.d; if(!d)return; const f=d.financials||{}, fl=d.filings||{}, q=d.quote||{};
+  const rows=[['Field','Value'],
+    ['Ticker',d.ticker],['Company',d.name],['Exchanges',d.exchanges],['Industry (SIC)',d.sic],
+    ['Phone',d.phone],['HQ',[d.hq.street,d.hq.city,d.hq.state,d.hq.zip].filter(Boolean).join(', ')],
+    ['Website',d.website],['IR email (guess, unverified)',d.emailGuess],
+    ['Price',q.price],['Market cap',q.marketCap],['Reporting currency',d.reportingCurrency],
+    ['Cash',f.Cash],['Total liabilities',f.TotalLiabilities],['Total assets',f.TotalAssets],['Equity',f.Equity],
+    ['Revenue FY',f.Revenue],['Net income FY',f.NetIncome],['R&D FY',f.RnD],['Operating cash flow',f.OpCashFlow],
+    ['Cash runway (months)',d.runwayMonths],
+    ['Shelf S-3',fl.shelfS3],['Offering 424B',fl.offering424B],['Delisting 8-K',fl.delist8K],['Late filing NT',fl.lateNT],
+    ['Latest 10-K date',fl.latest10K],['Latest 10-K URL',fl.tenKUrl],['SEC EDGAR',d.secUrl],
+    ['Employees (10-K)', CUR.employees?CUR.employees.count:''],
+    ['Business description (10-K Item 1)', CUR.business||'(not loaded)']];
+  if(CUR.deep){const dp=CUR.deep;
+    ((dp.fin&&dp.fin.liabilities)||[]).forEach(r=>rows.push(['Liability: '+r.label, r.value]));
+    ((dp.fin&&dp.fin.cash)||[]).forEach(r=>rows.push(['Cash: '+r.label, r.value]));
+    ((dp.fin&&dp.fin.operatingCosts)||[]).forEach(r=>rows.push(['Op cost: '+r.label, r.value]));
+    if(dp.vol&&dp.vol.avgVolume!=null) rows.push(['Avg daily volume (90d)', dp.vol.avgVolume]);
+    ((dp.comp&&dp.comp.parsed)||[]).forEach(p=>rows.push(['Exec pay: '+p.name, p.amount]));
+    if(dp.comp&&dp.comp.proxyUrl) rows.push(['Proxy (DEF 14A) URL', dp.comp.proxyUrl]);
+  }
+  const e=v=>{const s=String(v==null?'':v);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;};
+  const csv=rows.map(r=>r.map(e).join(',')).join('\n');
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+  a.download=(d.ticker||'company')+'_report.csv'; a.click();
+}
+async function loadDeep(){
+  const t=(CUR.d&&CUR.d.ticker)||''; if(!t)return;
+  const btn=$('#loadDeep'); btn.disabled=true; $('#deepStatus').textContent='Pulling liabilities, cash, costs, 90-day volume, and proxy pay…';
+  try{
+    const [finR,volR,compR]=await Promise.all([
+      fetch('/api/financials?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
+      fetch('/api/volume?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
+      fetch('/api/comp?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({}))
+    ]);
+    if(tenR&&tenR.employees!==undefined) CUR.employees=tenR.employees;
+    CUR.deep={fin:finR,vol:volR,comp:compR};
+    const cur=(finR.currency)||'USD'; const cu=v=>cur==='USD'?money(v):(v==null?'—':cur+' '+Math.round(v).toLocaleString());
+    const tbl=(title,rows,tag,note)=> (rows&&rows.length)?`<div class="sec"><h3>${title}${tag?` <span class="tag">${tag}</span>`:''}</h3>${rows.map(r=>kv(esc(r.label), cu(r.value), r.asOf||'')).join('')}${note?`<div class="tag" style="margin-top:4px">${note}</div>`:''}</div>`:`<div class="sec"><h3>${title}</h3><div class="muted">Not separately tagged in XBRL.</div></div>`;
+    const vol=(volR&&volR.days&&volR.days.length)?volChart(volR):'<div class="sec" style="grid-column:1/-1"><h3>90-day volume</h3><div class="muted">No daily price history available for this ticker.</div></div>';
+    const people=(compR&&compR.parsed)||[];
+    let team='<div class="sec"><h3>Team &amp; key people</h3>';
+    team += (CUR.employees&&CUR.employees.count)?kv('Employees',(+CUR.employees.count).toLocaleString(),'10-K'):'<div class="muted">Headcount not stated in the 10-K.</div>';
+    if(compR&&compR.proxyUrl){
+      team+=`<div class="tag" style="margin:8px 0 2px">Named executives — total pay · <a href="${esc(compR.proxyUrl)}" target="_blank" rel="noopener">proxy ${esc(compR.proxyDate||'')} ↗</a></div>`;
+      team += people.length?people.map(p=>kv(esc(p.name), money(p.amount))).join(''):'<div class="muted">Could not parse the proxy table; open the proxy above for names and pay.</div>';
+    } else team+='<div class="tag" style="margin-top:6px">No DEF 14A proxy on file.</div>';
+    team+='</div>';
+    $('#deepOut').innerHTML=`<div class="panel"><div class="grid">
+        ${team}
+        ${tbl('Liabilities by type', finR.liabilities, 'SEC XBRL','Individually tagged items may not sum to the total.')}
+        ${tbl('Cash composition', finR.cash, 'SEC XBRL')}
+        ${tbl('Operating costs (FY)', finR.operatingCosts, 'SEC XBRL','May not sum to total expenses.')}
+      </div>${vol}
+      <div class="muted" style="font-size:11.5px;margin-top:10px">Breakdowns show the most recent value each item is tagged with in SEC XBRL; stale and untagged lines are hidden, so itemized rows may not sum to the total. Phone, email and address are in the Contacts section above; the product narrative is in the business description. Volume and price are daily closes. Executive pay is parsed best-effort from the proxy. Not investment advice.</div></div>`;
+    $('#deepStatus').textContent=''; btn.style.display='none';
+  }catch(e){ $('#deepStatus').innerHTML='<span class="err">'+esc(e.message||e)+'</span>'; btn.disabled=false; }
+}
+function volChart(v){
+  const days=v.days||[]; if(!days.length) return '';
+  const w=680,h=120,pad=4; const max=Math.max(1,...days.map(d=>d.volume||0)); const bw=(w-2*pad)/days.length;
+  const bars=days.map((d,i)=>{const bh=Math.round((d.volume||0)/max*(h-20));const x=pad+i*bw;const y=h-bh-2;return `<rect x="${x.toFixed(1)}" y="${y}" width="${Math.max(1,bw-0.5).toFixed(1)}" height="${bh}"><title>${esc(d.date)}: ${(d.volume||0).toLocaleString()}</title></rect>`;}).join('');
+  const prices=days.map(d=>d.close); const pmin=Math.min(...prices),pmax=Math.max(...prices);
+  const pts=days.map((d,i)=>{const x=pad+i*bw+bw/2;const y=h-2-((d.close-pmin)/((pmax-pmin)||1))*(h-20);return x.toFixed(1)+','+y.toFixed(1);}).join(' ');
+  const a=days[0].date,b=days[days.length-1].date;
+  return `<div class="sec" style="grid-column:1/-1"><h3>90-day daily volume &amp; price <span class="tag">${esc(v.source||'')}</span></h3>
+    <svg viewBox="0 0 ${w} ${h}" width="100%" style="border:1px solid var(--line);border-radius:8px;background:#fcfdff">
+      <g fill="#c7d2fe">${bars}</g>
+      <polyline points="${pts}" fill="none" stroke="#2563eb" stroke-width="1.5"/>
+    </svg>
+    <div class="muted" style="font-size:12px;margin-top:4px">${esc(a)} to ${esc(b)} · avg volume ${v.avgVolume?(+v.avgVolume).toLocaleString():'—'}/day · price $${pmin.toFixed(2)}–$${pmax.toFixed(2)} · bars = volume, line = price</div>
+  </div>`;
+}
+$('#go').onclick=build; $('#pdf').onclick=()=>window.print(); $('#csv').onclick=downloadCSV;
+$('#t').addEventListener('keydown',e=>{if(e.key==='Enter')build();});
+const p=new URLSearchParams(location.search).get('t'); if(p){$('#t').value=p; build();}
+</script>
+</body>
+</html>

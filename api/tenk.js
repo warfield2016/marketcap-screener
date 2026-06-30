@@ -1,0 +1,87 @@
+// Vercel serverless function: GET /api/tenk?ticker=XYZ
+// Pulls the latest 10-K, isolates the "Item 1. Business" section, returns a
+// cleaned text excerpt plus the filing URL. Best-effort extraction across the
+// many 10-K HTML layouts; always returns a link to the full filing.
+
+const SEC_H = { "User-Agent": "MarketCapScreener/1.0 (contact@example.com)", "Accept": "application/json" };
+let TMAP = null;
+const MAXFETCH = 3000000; // cap processing to first ~3MB of the doc
+const MAXOUT = 9000;      // characters of business text to return
+
+async function jget(url) { const r = await fetch(url, { headers: SEC_H }); if (!r.ok) { const e = new Error("HTTP " + r.status); e.status = r.status; throw e; } return r.json(); }
+async function tmap() { if (TMAP) return TMAP; const d = await jget("https://www.sec.gov/files/company_tickers.json"); const m = {}; for (const k in d) { const t = (d[k].ticker || "").toUpperCase(); if (t) m[t] = d[k].cik_str; } TMAP = m; return m; }
+const norm = (s) => (s || "").toUpperCase().trim().replace(/[\/.]/g, "-");
+
+function decode(s) {
+  return s.replace(/&nbsp;|&#160;|&#xa0;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"').replace(/&#39;|&rsquo;|&#8217;|&#x2019;/gi, "'").replace(/&ldquo;|&rdquo;|&#8220;|&#8221;/gi, '"')
+    .replace(/&mdash;|&#8212;/gi, ", ").replace(/&ndash;|&#8211;/gi, "-")
+    .replace(/&#(\d+);/g, (m, n) => { try { return String.fromCharCode(+n); } catch (e) { return " "; } });
+}
+function htmlToText(html) {
+  let t = html.slice(0, MAXFETCH);
+  t = t.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ");
+  t = t.replace(/<\/(p|div|tr|td|th|li|h[1-6]|table|br)[^>]*>/gi, "\n").replace(/<br[^>]*>/gi, "\n");
+  t = t.replace(/<[^>]+>/g, " ");
+  t = decode(t);
+  t = t.replace(/[ \t ]+/g, " ").replace(/\n[ \t]+/g, "\n").replace(/\n{3,}/g, "\n\n");
+  return t.trim();
+}
+function extractItem1(text) {
+  const startRe = /item\s*1\.?\s*[—\-:]*\s*business\b/gi;
+  const endRe = /item\s*1a\.?\s*[—\-:]*\s*risk\s*factors\b/gi;
+  const starts = []; let m;
+  while ((m = startRe.exec(text))) starts.push(m.index);
+  const ends = []; while ((m = endRe.exec(text))) ends.push(m.index);
+  if (starts.length) {
+    // Prefer a start/end pair with substantial text between (skips the table of contents).
+    for (let i = starts.length - 1; i >= 0; i--) {
+      const s = starts[i];
+      const e = ends.find((x) => x > s + 400);
+      if (e && e - s > 600) return { text: text.slice(s, e), found: true };
+    }
+    const s = starts[starts.length - 1];
+    const e = ends.find((x) => x > s) || Math.min(text.length, s + MAXOUT);
+    return { text: text.slice(s, e), found: true };
+  }
+  return { text: text.slice(0, 4000), found: false };
+}
+
+module.exports = async (req, res) => {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  const ticker = norm((req.query || {}).ticker);
+  if (!ticker) return res.status(400).json({ error: "pass ?ticker=SYMBOL" });
+  try {
+    const cik = (await tmap())[ticker];
+    if (!cik) return res.status(404).json({ error: "ticker not found: " + ticker });
+    const cik10 = String(cik).padStart(10, "0");
+    const sub = await jget("https://data.sec.gov/submissions/CIK" + cik10 + ".json");
+    const rec = ((sub.filings || {}).recent) || {};
+    const forms = rec.form || [], dates = rec.filingDate || [], accs = rec.accessionNumber || [], docs = rec.primaryDocument || [];
+    let url = "", date = "";
+    for (let i = 0; i < forms.length; i++) {
+      const f = (forms[i] || "").toUpperCase();
+      if (f.startsWith("10-K") && !f.endsWith("/A")) {
+        const acc = (accs[i] || "").replace(/-/g, "");
+        url = "https://www.sec.gov/Archives/edgar/data/" + parseInt(cik10, 10) + "/" + acc + "/" + (docs[i] || "");
+        date = dates[i] || ""; break;
+      }
+    }
+    if (!url) return res.status(404).json({ error: "no 10-K on file", ticker });
+    const r = await fetch(url, { headers: { "User-Agent": SEC_H["User-Agent"] } });
+    if (!r.ok) return res.status(502).json({ error: "could not fetch 10-K doc", status: r.status, tenKUrl: url });
+    const html = await r.text();
+    const text = htmlToText(html);
+    const ex = extractItem1(text);
+    let body = ex.text.replace(/\n{2,}/g, "\n\n").trim();
+    const truncated = body.length > MAXOUT;
+    if (truncated) body = body.slice(0, MAXOUT) + "…";
+    let employees = null;
+    const em = text.match(/(?:had|have|employ(?:ed|s)?)\s+(?:approximately|about|nearly|over|more than\s+)?\s*([0-9][0-9,]{0,6})\s+(?:full[- ]?time\s+|full[- ]?time\s+equivalent\s+|fte\s+)?(?:employees|team members|people|staff)/i) || text.match(/([0-9][0-9,]{0,6})\s+(?:full[- ]?time\s+)?(?:employees|team members)/i);
+    if (em) { const n = parseInt(em[1].replace(/,/g, ""), 10); if (n > 0 && n < 3000000) { const at = Math.max(0, em.index - 70); employees = { count: n, context: text.slice(at, em.index + em[0].length + 25).replace(/\s+/g, " ").trim() }; } }
+    res.setHeader("Cache-Control", "s-maxage=86400");
+    return res.status(200).json({ ticker, tenKUrl: url, tenKDate: date, isolated: ex.found, truncated, business: body, employees });
+  } catch (e) {
+    return res.status(502).json({ error: "tenk failed", detail: String((e && e.message) || e) });
+  }
+};
