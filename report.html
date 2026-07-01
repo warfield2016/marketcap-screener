@@ -88,12 +88,12 @@ async function build(){
             ${kv('Website', d.website?`<a href="${esc(d.website)}" target="_blank" rel="noopener">${esc(d.website)}</a>`:'—')}
             ${kv('IR email', d.emailGuess?esc(d.emailGuess):'—', esc(d.emailNote||''))}
             ${kv('SEC filings', `<a href="${esc(d.secUrl)}" target="_blank" rel="noopener">EDGAR ↗</a>`)}
-            ${kv('Latest 10-K', fl.tenKUrl?`<a href="${esc(fl.tenKUrl)}" target="_blank" rel="noopener">${esc(fl.latest10K||'open')} ↗</a>`:esc(fl.latest10K||'—'))}
+            ${kv('Latest '+(fl.annualForm||'10-K'), fl.tenKUrl?`<a href="${esc(fl.tenKUrl)}" target="_blank" rel="noopener">${esc(fl.latest10K||'open')} ↗</a>`:esc(fl.latest10K||'—'))}
           </div>
           <div class="sec">
             <h3>Market</h3>
-            ${kv('Price', q.price?('$'+esc(q.price)):'—','NASDAQ')}
-            ${kv('Market cap', q.marketCap?('$'+(+q.marketCap).toLocaleString()):'—','NASDAQ')}
+            ${kv('Price', q.price?esc(/^\$/.test(String(q.price))?String(q.price):('$'+q.price)):'—','NASDAQ')}
+            ${kv('Market cap', q.marketCap?('$'+(+q.marketCap).toLocaleString()):'—', q.marketCapSource||'NASDAQ')}
             ${kv('Reporting currency', esc(cur))}
             <h3 style="margin-top:12px">Capital-markets activity</h3>
             <div>${flags.join(' ')}</div>
@@ -111,7 +111,7 @@ async function build(){
             ${kv('Cash runway', d.runwayMonths!=null?(d.runwayMonths+' mo'):'—')}
           </div>
           <div class="sec">
-            <h3>Business description <span class="tag">10-K Item 1</span></h3>
+            <h3>Business description <span class="tag">10-K / 20-F</span></h3>
             <div id="bizbox" class="muted">Not loaded yet.</div>
             <button id="loadbiz" class="ghost noprint" style="margin-top:8px">Load business description</button>
           </div>
@@ -140,7 +140,7 @@ async function loadBiz(){
     CUR.business=d.business||''; CUR.tenKUrl=d.tenKUrl||''; CUR.employees=d.employees||null;
     const note=(d.isolated?'':'Could not isolate Item 1 cleanly; showing the opening of the filing. ')+(d.truncated?'Truncated — open the full 10-K for the rest.':'');
     const emp=d.employees?`<div class="kv"><span>Employees <span class="tag">10-K</span></span><b>${(+d.employees.count).toLocaleString()}</b></div>`:'';
-    $('#bizbox').innerHTML=`${emp}${d.tenKUrl?`<div style="margin-bottom:6px"><a href="${esc(d.tenKUrl)}" target="_blank" rel="noopener">Full 10-K ${esc(d.tenKDate||'')} ↗</a></div>`:''}<div class="biz">${esc(d.business||'(empty)')}</div>${note?`<div class="tag" style="margin-top:6px">${esc(note)}</div>`:''}`;
+    $('#bizbox').innerHTML=`${emp}${d.tenKUrl?`<div style="margin-bottom:6px"><a href="${esc(d.tenKUrl)}" target="_blank" rel="noopener">Full ${esc(d.form||'10-K')} ${esc(d.tenKDate||'')} ↗</a></div>`:''}<div class="biz">${esc(d.business||'(empty)')}</div>${note?`<div class="tag" style="margin-top:6px">${esc(note)}</div>`:''}`;
     btn.style.display='none';
   }catch(e){ $('#bizbox').innerHTML='<span class="err">'+esc(e.message||e)+'</span>'; btn.disabled=false; btn.textContent='Retry'; }
 }
@@ -166,6 +166,19 @@ function downloadCSV(){
     ((dp.comp&&dp.comp.parsed)||[]).forEach(p=>rows.push(['Exec pay: '+p.name, p.amount]));
     if(dp.comp&&dp.comp.proxyUrl) rows.push(['Proxy (DEF 14A) URL', dp.comp.proxyUrl]);
   }
+  if(CUR.sig&&CUR.sig.score!=null){const s=CUR.sig, sg=s.signals||{};
+    rows.push(['IR-fit score', s.score+' ('+s.tier+')']);
+    rows.push(['Going concern', sg.goingConcern||'']);
+    rows.push(['Runway months', sg.runwayMonths==null?'':sg.runwayMonths]);
+    rows.push(['Raises in 24mo', sg.raiseCount24mo]);
+    rows.push(['Dilution YoY %', sg.dilutionYoYpct==null?'':sg.dilutionYoYpct]);
+    rows.push(['Reverse split', sg.reverseSplit?'yes':'']);
+    rows.push(['Listing deficiency (8-K 3.01)', sg.deficiency8K301||'']);
+    rows.push(['Restatement (8-K 4.02)', sg.restatement8K402||'']);
+    rows.push(['Auditor change (8-K 4.01)', sg.auditorChange8K401||'']);
+    rows.push(['Toxic financing language', sg.toxicFinancing||'']);
+    rows.push(['IR-fit matched signals', (s.matched||[]).join('; ')]);
+  }
   const e=v=>{const s=String(v==null?'':v);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;};
   const csv=rows.map(r=>r.map(e).join(',')).join('\n');
   const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
@@ -175,13 +188,15 @@ async function loadDeep(){
   const t=(CUR.d&&CUR.d.ticker)||''; if(!t)return;
   const btn=$('#loadDeep'); btn.disabled=true; $('#deepStatus').textContent='Pulling liabilities, cash, costs, 90-day volume, and proxy pay…';
   try{
-    const [finR,volR,compR]=await Promise.all([
+    const [finR,volR,compR,tenR,sigR]=await Promise.all([
       fetch('/api/financials?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
       fetch('/api/volume?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
-      fetch('/api/comp?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({}))
+      fetch('/api/comp?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
+      (CUR.employees!==undefined)?Promise.resolve({employees:CUR.employees}):fetch('/api/tenk?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
+      fetch('/api/signals?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({}))
     ]);
     if(tenR&&tenR.employees!==undefined) CUR.employees=tenR.employees;
-    CUR.deep={fin:finR,vol:volR,comp:compR};
+    CUR.deep={fin:finR,vol:volR,comp:compR,sig:sigR}; CUR.sig=sigR;
     const cur=(finR.currency)||'USD'; const cu=v=>cur==='USD'?money(v):(v==null?'—':cur+' '+Math.round(v).toLocaleString());
     const tbl=(title,rows,tag,note)=> (rows&&rows.length)?`<div class="sec"><h3>${title}${tag?` <span class="tag">${tag}</span>`:''}</h3>${rows.map(r=>kv(esc(r.label), cu(r.value), r.asOf||'')).join('')}${note?`<div class="tag" style="margin-top:4px">${note}</div>`:''}</div>`:`<div class="sec"><h3>${title}</h3><div class="muted">Not separately tagged in XBRL.</div></div>`;
     const vol=(volR&&volR.days&&volR.days.length)?volChart(volR):'<div class="sec" style="grid-column:1/-1"><h3>90-day volume</h3><div class="muted">No daily price history available for this ticker.</div></div>';
@@ -193,7 +208,7 @@ async function loadDeep(){
       team += people.length?people.map(p=>kv(esc(p.name), money(p.amount))).join(''):'<div class="muted">Could not parse the proxy table; open the proxy above for names and pay.</div>';
     } else team+='<div class="tag" style="margin-top:6px">No DEF 14A proxy on file.</div>';
     team+='</div>';
-    $('#deepOut').innerHTML=`<div class="panel"><div class="grid">
+    $('#deepOut').innerHTML=sigPanel(sigR)+`<div class="panel"><div class="grid">
         ${team}
         ${tbl('Liabilities by type', finR.liabilities, 'SEC XBRL','Individually tagged items may not sum to the total.')}
         ${tbl('Cash composition', finR.cash, 'SEC XBRL')}
@@ -202,6 +217,17 @@ async function loadDeep(){
       <div class="muted" style="font-size:11.5px;margin-top:10px">Breakdowns show the most recent value each item is tagged with in SEC XBRL; stale and untagged lines are hidden, so itemized rows may not sum to the total. Phone, email and address are in the Contacts section above; the product narrative is in the business description. Volume and price are daily closes. Executive pay is parsed best-effort from the proxy. Not investment advice.</div></div>`;
     $('#deepStatus').textContent=''; btn.style.display='none';
   }catch(e){ $('#deepStatus').innerHTML='<span class="err">'+esc(e.message||e)+'</span>'; btn.disabled=false; }
+}
+function sigPanel(s){
+  if(!s||s.score==null) return '';
+  const colors={Hot:'#dc2626',Warm:'#ea580c',Watch:'#0891b2',Low:'#64748b'};
+  const c=colors[s.tier]||'#64748b';
+  const chips=(s.matched||[]).map(m=>`<span class="flag" style="background:#eef2ff;color:#3730a3">${esc(m)}</span>`).join(' ');
+  return `<div class="panel"><div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+      <div style="font-size:30px;font-weight:800;color:${c};line-height:1">${s.score}<span style="font-size:13px;color:#64748b;font-weight:600">/100</span></div>
+      <div><div style="font-weight:700;color:${c}">${esc(s.tier)} — capital-need / IR-fit</div>
+      <div class="muted" style="font-size:12px">Composite of going concern, runway, raise cadence, dilution, listing distress and filing red flags, all SEC-sourced.</div></div></div>
+      <div style="margin-top:10px;line-height:2">${chips||'<span class="muted">No elevated capital-need signals found.</span>'}</div></div>`;
 }
 function volChart(v){
   const days=v.days||[]; if(!days.length) return '';

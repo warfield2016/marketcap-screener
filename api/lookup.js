@@ -56,21 +56,28 @@ function getConcept(facts, def) {
   }
   return [null, null];
 }
+function sharesOut(facts) {
+  const f = facts.facts || {};
+  const cands = [["dei", "EntityCommonStockSharesOutstanding"], ["us-gaap", "CommonStockSharesOutstanding"], ["us-gaap", "CommonStockSharesIssued"], ["us-gaap", "WeightedAverageNumberOfDilutedSharesOutstanding"], ["us-gaap", "WeightedAverageNumberOfSharesOutstandingBasic"]];
+  for (const [tax, nm] of cands) { const node = (f[tax] || {})[nm]; if (!node) continue; const arr = (node.units || {}).shares; if (!arr) continue; const v = latestInstant(arr); if (v != null) return v; }
+  return null;
+}
 
 function within(d, days) { try { return (Date.now() - Date.parse(d)) / 86400000 <= days; } catch (e) { return false; } }
 
 function scanFilings(sub) {
   const rec = ((sub.filings || {}).recent) || {};
   const forms = rec.form || [], dates = rec.filingDate || [], items = rec.items || [], accs = rec.accessionNumber || [], docs = rec.primaryDocument || [];
-  const out = { latest10K: null, tenKUrl: "", shelfS3: "", offering424B: "", delist8K: "", lateNT: "" };
+  const out = { latest10K: null, annualForm: "10-K", tenKUrl: "", shelfS3: "", offering424B: "", delist8K: "", lateNT: "" };
   for (let i = 0; i < forms.length; i++) {
     const u = (forms[i] || "").toUpperCase(), d = dates[i] || "", it = items[i] || "";
-    if (u.startsWith("10-K") && !u.endsWith("/A") && !out.latest10K) {
+    if ((u.startsWith("10-K") || u.startsWith("20-F") || u.startsWith("40-F")) && !u.endsWith("/A") && !out.latest10K) {
       out.latest10K = d;
+      out.annualForm = u.startsWith("20-F") ? "20-F" : u.startsWith("40-F") ? "40-F" : "10-K";
       const acc = (accs[i] || "").replace(/-/g, "");
       if (acc) out.tenKUrl = "https://www.sec.gov/Archives/edgar/data/" + parseInt(sub.cik, 10) + "/" + acc + "/" + (docs[i] || "");
     }
-    if (u.startsWith("S-3") && !out.shelfS3 && within(d, 1100)) out.shelfS3 = d;
+    if ((u.startsWith("S-3") || u.startsWith("F-3")) && !out.shelfS3 && within(d, 1100)) out.shelfS3 = d;
     if (u.startsWith("424B") && !out.offering424B && within(d, 550)) out.offering424B = d;
     if (u === "8-K" && (it || "").includes("3.01") && !out.delist8K && within(d, 760)) out.delist8K = d;
     if (u.startsWith("NT ") && !out.lateNT && within(d, 760)) out.lateNT = d;
@@ -108,6 +115,11 @@ module.exports = async (req, res) => {
     let runway = null;
     if (fin.Cash != null && fin.OpCashFlow != null && fin.OpCashFlow < 0) runway = +(fin.Cash / (Math.abs(fin.OpCashFlow) / 12)).toFixed(1);
     const fl = scanFilings(sub);
+    const q = quote || { price: "", marketCap: "" };
+    const shares = sharesOut(facts);
+    const pnum = q.price ? parseFloat(String(q.price).replace(/[^0-9.]/g, "")) : NaN;
+    let mcapSrc = q.marketCap ? "NASDAQ" : "";
+    if (!q.marketCap && shares && isFinite(pnum) && pnum > 0) { q.marketCap = Math.round(shares * pnum); mcapSrc = "shares × price"; }
     res.setHeader("Cache-Control", "s-maxage=3600");
     return res.status(200).json({
       ticker, cik: cik10, name: sub.name || "", sic: sub.sicDescription || "",
@@ -116,7 +128,7 @@ module.exports = async (req, res) => {
       emailGuess: (function (s) { if (!s) return ""; try { var h = String(s).replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/^www\./, ""); return h.indexOf(".") > 0 ? "ir@" + h : ""; } catch (e) { return ""; } })(sub.website),
       emailNote: sub.website ? "guessed from website domain, not verified" : "no website on file",
       hq: { street: [addr.street1, addr.street2].filter(Boolean).join(" "), city: addr.city || "", state: addr.stateOrCountry || "", zip: addr.zipCode || "" },
-      quote: quote || { price: "", marketCap: "" },
+      quote: { price: q.price, marketCap: q.marketCap, marketCapSource: mcapSrc }, sharesOutstanding: shares,
       financials: fin, runwayMonths: runway,
       filings: fl,
       secUrl: "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=" + cik10,

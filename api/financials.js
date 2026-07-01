@@ -1,5 +1,6 @@
 // Vercel serverless function: GET /api/financials?ticker=XYZ
 // Detailed balance-sheet and cost breakdowns from SEC XBRL companyfacts.
+// Handles both US-GAAP and IFRS (foreign private issuers filing 20-F/40-F).
 // Hides stale (old-dated) and zero rows so only current detail shows.
 const SEC_H = { "User-Agent": "MarketCapScreener/1.0 (contact@example.com)", "Accept": "application/json" };
 let TMAP = null;
@@ -16,51 +17,43 @@ function getOne(facts, names, kind) {
   for (const tax of ["us-gaap", "ifrs-full"]) { const nodes = f[tax] || {}; for (const nm of names) { const node = nodes[nm]; if (!node) continue; const [arr, cur] = pickUnits(node); if (!arr) continue; const r = kind === "i" ? latestInstant(arr) : latestAnnual(arr); if (r && r.v != null) return { value: r.v, end: r.end, cur }; } }
   return null;
 }
+// Each row lists US-GAAP tags first, then IFRS-full tags; getOne tries both taxonomies.
 const LIA = [
-  ["Accounts payable", ["AccountsPayableCurrent", "AccountsPayableTradeCurrent"]],
+  ["Accounts / trade payables", ["AccountsPayableCurrent", "AccountsPayableTradeCurrent", "TradeAndOtherCurrentPayables", "TradeAndOtherPayables"]],
   ["Accrued liabilities", ["AccruedLiabilitiesCurrent", "AccruedLiabilitiesCurrentAndNoncurrent"]],
-  ["Short-term debt / current portion", ["DebtCurrent", "ShortTermBorrowings", "LongTermDebtCurrent"]],
-  ["Long-term debt", ["LongTermDebtNoncurrent", "LongTermDebt"]],
+  ["Short-term debt / borrowings", ["DebtCurrent", "ShortTermBorrowings", "LongTermDebtCurrent", "CurrentBorrowings", "ShorttermBorrowings"]],
+  ["Long-term debt / borrowings", ["LongTermDebtNoncurrent", "LongTermDebt", "NoncurrentBorrowings", "LongtermBorrowings", "Borrowings"]],
   ["Convertible notes", ["ConvertibleNotesPayableCurrent", "ConvertibleNotesPayable", "ConvertibleDebtCurrent", "ConvertibleDebtNoncurrent"]],
-  ["Notes payable", ["NotesPayableCurrent", "NotesPayable"]],
-  ["Operating lease liabilities (current)", ["OperatingLeaseLiabilityCurrent"]],
-  ["Operating lease liabilities (noncurrent)", ["OperatingLeaseLiabilityNoncurrent"]],
-  ["Finance lease liabilities", ["FinanceLeaseLiabilityCurrent", "FinanceLeaseLiabilityNoncurrent", "FinanceLeaseLiability"]],
-  ["Deferred revenue", ["ContractWithCustomerLiabilityCurrent", "DeferredRevenueCurrent", "DeferredRevenue"]],
-  ["Derivative liabilities", ["DerivativeLiabilitiesCurrent", "DerivativeLiabilities"]],
-  ["Warrant liability", ["WarrantsAndRightsOutstanding", "DerivativeLiabilitiesNoncurrent"]],
-  ["Deferred tax liabilities", ["DeferredIncomeTaxLiabilitiesNet", "DeferredTaxLiabilitiesNoncurrent"]],
-  ["Due to related parties", ["DueToRelatedPartiesCurrent", "DueToRelatedPartiesNoncurrent", "DueToRelatedParties"]],
-  ["Other current liabilities", ["OtherLiabilitiesCurrent"]],
-  ["Other noncurrent liabilities", ["OtherLiabilitiesNoncurrent"]],
-  ["Total current liabilities", ["LiabilitiesCurrent"]],
+  ["Lease liabilities", ["OperatingLeaseLiabilityCurrent", "OperatingLeaseLiabilityNoncurrent", "FinanceLeaseLiability", "LeaseLiabilities", "LeaseLiabilitiesCurrent", "LeaseLiabilitiesNoncurrent"]],
+  ["Deferred revenue / contract liabilities", ["ContractWithCustomerLiabilityCurrent", "DeferredRevenueCurrent", "DeferredRevenue", "CurrentContractLiabilities", "ContractLiabilities"]],
+  ["Derivative / warrant liabilities", ["DerivativeLiabilitiesCurrent", "DerivativeLiabilities", "WarrantsAndRightsOutstanding", "DerivativeFinancialLiabilities"]],
+  ["Deferred tax liabilities", ["DeferredIncomeTaxLiabilitiesNet", "DeferredTaxLiabilitiesNoncurrent", "DeferredTaxLiabilities"]],
+  ["Other current liabilities", ["OtherLiabilitiesCurrent", "OtherCurrentLiabilities"]],
+  ["Other non-current liabilities", ["OtherLiabilitiesNoncurrent", "OtherNoncurrentLiabilities"]],
+  ["Total current liabilities", ["LiabilitiesCurrent", "CurrentLiabilities"]],
   ["Total liabilities", ["Liabilities"]],
 ];
 const CASH = [
-  ["Cash & equivalents", ["CashAndCashEquivalentsAtCarryingValue", "Cash"]],
-  ["Short-term investments", ["ShortTermInvestments"]],
+  ["Cash & equivalents", ["CashAndCashEquivalentsAtCarryingValue", "Cash", "CashAndCashEquivalents"]],
+  ["Short-term investments", ["ShortTermInvestments", "CurrentInvestments", "OtherCurrentFinancialAssets"]],
   ["Marketable securities", ["MarketableSecuritiesCurrent", "AvailableForSaleSecuritiesCurrent"]],
-  ["Long-term investments", ["LongTermInvestments"]],
   ["Restricted cash", ["RestrictedCashCurrent", "RestrictedCash", "RestrictedCashAndCashEquivalents"]],
   ["Cash incl. restricted (total)", ["CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents"]],
 ];
 const OPC = [
-  ["Cost of revenue", ["CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfGoodsSold"]],
+  ["Cost of revenue / sales", ["CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfGoodsSold", "CostOfSales"]],
   ["Research & development", ["ResearchAndDevelopmentExpense"]],
-  ["Selling, general & admin", ["SellingGeneralAndAdministrativeExpense"]],
+  ["Selling, general & admin", ["SellingGeneralAndAdministrativeExpense", "AdministrativeExpense"]],
   ["General & administrative", ["GeneralAndAdministrativeExpense"]],
-  ["Selling & marketing", ["SellingAndMarketingExpense", "MarketingExpense"]],
-  ["Depreciation & amortization", ["DepreciationDepletionAndAmortization", "DepreciationAndAmortization", "AmortizationOfIntangibleAssets"]],
-  ["Interest expense", ["InterestExpense", "InterestExpenseDebt"]],
-  ["Professional fees", ["ProfessionalFees"]],
-  ["Total operating expenses", ["OperatingExpenses"]],
-  ["Total costs & expenses", ["CostsAndExpenses", "BenefitsLossesAndExpenses"]],
-  ["Operating income (loss)", ["OperatingIncomeLoss"]],
+  ["Selling / distribution", ["SellingAndMarketingExpense", "MarketingExpense", "DistributionCosts", "SellingExpense"]],
+  ["Depreciation & amortization", ["DepreciationDepletionAndAmortization", "DepreciationAndAmortisationExpense", "DepreciationAndAmortization"]],
+  ["Finance / interest expense", ["InterestExpense", "InterestExpenseDebt", "FinanceCosts"]],
+  ["Total operating expenses", ["OperatingExpenses", "CostsAndExpenses", "OperatingExpense"]],
+  ["Operating income (loss)", ["OperatingIncomeLoss", "ProfitLossFromOperatingActivities"]],
 ];
 function build(facts, defs, kind, windowDays) {
   let out = []; let cur = "";
   for (const [label, names] of defs) { const r = getOne(facts, names, kind); if (r && r.value != null) { out.push({ label, value: r.value, asOf: r.end }); if (r.cur) cur = r.cur; } }
-  // Hide stale rows: keep only those within windowDays of the newest dated row; drop zeros.
   if (out.length) {
     const newest = out.reduce((m, r) => (r.asOf > m ? r.asOf : m), out[0].asOf);
     const cut = Date.parse(newest) - windowDays * 86400000;

@@ -6,6 +6,7 @@
     "api/tenk.js": { "maxDuration": 60 },
     "api/financials.js": { "maxDuration": 30 },
     "api/volume.js": { "maxDuration": 20 },
-    "api/comp.js": { "maxDuration": 60 }
+    "api/comp.js": { "maxDuration": 60 },
+    "api/signals.js": { "maxDuration": 45 }
   }
 }
