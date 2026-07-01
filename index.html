@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>US Market-Cap Screener</title>
 <style>
-  :root{--card:#fff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--accent:#2563eb;--chip:#f1f5f9}
+  :root{--card:#fff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--accent:#2563eb;--chip:#f1f5f9;--bg:#f8fafc}
   *{box-sizing:border-box}
-  body{margin:0;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--ink);background:#f8fafc}
+  body{margin:0;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--ink);background:var(--bg)}
   header{background:linear-gradient(120deg,#0f172a,#1e3a8a);color:#fff;padding:26px 20px}
   .wrap{max-width:1120px;margin:0 auto;padding:0 20px}
   h1{margin:0 0 4px;font-size:22px}
@@ -31,7 +31,7 @@
   .tablewrap{max-height:62vh;overflow:auto;border:1px solid var(--line);border-radius:10px;margin-top:10px}
   table{width:100%;border-collapse:collapse;font-size:13.5px}
   th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
-  th{position:sticky;top:0;background:#f8fafc;cursor:pointer;font-size:12px;text-transform:uppercase;letter-spacing:.03em;color:#475569;user-select:none}
+  th{position:sticky;top:0;background:var(--bg);cursor:pointer;font-size:12px;text-transform:uppercase;letter-spacing:.03em;color:var(--muted);user-select:none}
   td.num,th.num{text-align:right}
   tbody tr:hover{background:#f8fafc}
   a{color:var(--accent);text-decoration:none}
@@ -42,6 +42,20 @@
   nav a{color:#cbd5e1;text-decoration:none;padding:11px 14px;font-size:13.5px;font-weight:600;border-bottom:3px solid transparent}
   nav a:hover{color:#fff}
   nav a.active{color:#fff;border-bottom-color:#3b82f6}
+  .themebtn{margin-left:auto;background:transparent;border:1px solid #334155;color:#cbd5e1;border-radius:8px;padding:5px 12px;font-size:12.5px;font-weight:600;cursor:pointer;align-self:center}
+  .themebtn:hover{color:#fff}
+  body.dark{--card:#0f172a;--ink:#e5e7eb;--muted:#94a3b8;--line:#1e293b;--chip:#1e293b;--bg:#0b1220}
+  body.dark tbody tr:hover{background:#111c33}
+  @media(max-width:640px){
+    .wrap{padding:0 12px}
+    header{padding:16px 14px}
+    h1{font-size:18px}
+    nav{padding:0 8px}
+    nav a{padding:10px 9px;font-size:12.5px}
+    table{font-size:12px}
+    th,td{padding:6px 7px}
+    input[type=number],select{min-width:88px}
+  }
 </style>
 </head>
 <body>
@@ -49,6 +63,7 @@
 <nav><div class="wrap">
   <a href="/" class="active">NASDAQ Screener</a>
   <a href="/report.html">Company Report</a>
+  <button id="theme" class="themebtn">☾ Dark</button>
 </div></nav>
 <div class="wrap">
   <div class="panel">
@@ -81,6 +96,7 @@
       <input id="search" type="search" placeholder="Filter by symbol, company, sector, country&hellip;" />
       <button id="enrich" class="ghost">Enrich shown (SEC)</button>
       <button id="score" class="ghost">Score IR-fit (SEC)</button>
+      <button id="short" class="ghost">Short interest (FINRA)</button>
       <button id="dl" class="ghost">Download CSV</button>
       <span id="enrichStatus" class="note" style="margin:0"></span>
     </div>
@@ -92,9 +108,10 @@
 const $=s=>document.querySelector(s);
 let DATA=[], sortKey="MarketCap", sortDir=-1;
 const ENR={};
-const COLS=[["Symbol","Symbol"],["Company","Company"],["Exchange","Exch"],["MarketCap_Display","Mkt Cap"],["LastSale","Last"],["Sector","Sector"],["Industry","Industry"],["Country","Country"],["IPOYear","IPO"],["_score","IR-fit"],["_phone","Phone"],["_cash","Cash"],["_liab","Liabilities"],["_report","Report"]];
+const COLS=[["Symbol","Symbol"],["Company","Company"],["Exchange","Exch"],["MarketCap_Display","Mkt Cap"],["LastSale","Last"],["Sector","Sector"],["Industry","Industry"],["Country","Country"],["IPOYear","IPO"],["_score","IR-fit"],["_short","Short"],["_phone","Phone"],["_cash","Cash"],["_liab","Liabilities"],["_report","Report"]];
 function fmtUSD(v){v=+v;const a=Math.abs(v),s=v<0?"-":"";if(a>=1e9)return s+"$"+(a/1e9).toFixed(2)+"B";if(a>=1e6)return s+"$"+(a/1e6).toFixed(1)+"M";if(a>=1e3)return s+"$"+Math.round(a).toLocaleString();return s+"$"+a;}
-function gv(r,k){const e=ENR[r.Symbol]||{};if(k==="_cash")return e.cash;if(k==="_liab")return e.liab;if(k==="_score")return e.score;if(k==="_phone")return e.phone||"";return r[k];}
+function fmtSh(v){v=+v;const a=Math.abs(v);if(a>=1e9)return (v/1e9).toFixed(2)+"B";if(a>=1e6)return (v/1e6).toFixed(1)+"M";if(a>=1e3)return Math.round(v/1e3)+"K";return ""+v;}
+function gv(r,k){const e=ENR[r.Symbol]||{};if(k==="_cash")return e.cash;if(k==="_liab")return e.liab;if(k==="_score")return e.score;if(k==="_short")return e.short;if(k==="_phone")return e.phone||"";return r[k];}
 
 function chips(m){
   const s=$("#summary"); s.innerHTML="";
@@ -106,7 +123,7 @@ function render(){
   let rows=DATA.filter(r=>!q||[r.Symbol,r.Company,r.Sector,r.Industry,r.Country].join(" ").toLowerCase().includes(q));
   rows.sort((a,b)=>{let A=gv(a,sortKey),B=gv(b,sortKey);const an=typeof A==="number",bn=typeof B==="number";if(an||bn){A=an?A:-Infinity;B=bn?B:-Infinity;return (A-B)*sortDir;}return String(A==null?"":A).localeCompare(String(B==null?"":B))*sortDir;});
   const thead=$("#tbl thead"), tb=$("#tbl tbody");
-  const numCols={MarketCap_Display:1,_cash:1,_liab:1,_score:1};
+  const numCols={MarketCap_Display:1,_cash:1,_liab:1,_score:1,_short:1};
   thead.innerHTML="<tr>"+COLS.map(([k,l])=>'<th data-k="'+k+'" class="'+(numCols[k]?"num":"")+'">'+l+"</th>").join("")+"</tr>";
   tb.innerHTML=rows.map(r=>{const e=ENR[r.Symbol]||{};return "<tr>"+COLS.map(([k])=>{
     if(k==="Symbol") return '<td><a href="'+(r.NasdaqURL||"#")+'" target="_blank" rel="noopener">'+r.Symbol+"</a></td>";
@@ -116,10 +133,11 @@ function render(){
     if(k==="_cash") return '<td class="num">'+(e.cash!=null?fmtUSD(e.cash):"")+"</td>";
     if(k==="_liab") return '<td class="num">'+(e.liab!=null?fmtUSD(e.liab):"")+"</td>";
     if(k==="_score"){const sc=e.score; if(sc==null)return "<td></td>"; const col={Hot:"#dc2626",Warm:"#ea580c",Watch:"#0891b2",Low:"#64748b"}[e.tier]||"#475569"; return '<td class="num" style="color:'+col+';font-weight:700">'+sc+"</td>";}
+    if(k==="_short"){if(e.short==null)return "<td></td>"; const tip="days to cover "+(e.dtc==null?"n/a":e.dtc)+(e.schg!=null?(" · "+(e.schg>0?"+":"")+e.schg+"% vs ~60d"):""); return '<td class="num" title="'+tip+'">'+fmtSh(e.short)+"</td>";}
     const v=r[k]==null?"":r[k];
     return "<td>"+String(v).replace(/</g,"&lt;")+"</td>";
   }).join("")+"</tr>";}).join("");
-  thead.querySelectorAll("th").forEach(th=>th.onclick=()=>{const k=th.dataset.k==="MarketCap_Display"?"MarketCap":th.dataset.k;if(sortKey===k)sortDir*=-1;else{sortKey=k;sortDir=(k==="MarketCap"||k==="_cash"||k==="_liab"||k==="_score")?-1:1;}render();});
+  thead.querySelectorAll("th").forEach(th=>th.onclick=()=>{const k=th.dataset.k==="MarketCap_Display"?"MarketCap":th.dataset.k;if(sortKey===k)sortDir*=-1;else{sortKey=k;sortDir=(k==="MarketCap"||k==="_cash"||k==="_liab"||k==="_score"||k==="_short")?-1:1;}render();});
 }
 async function run(){
   const min=parseFloat($("#min").value||"0"), max=parseFloat($("#max").value||"0");
@@ -143,8 +161,8 @@ async function run(){
   }finally{$("#run").disabled=false;}
 }
 function download(){
-  const cols=["Symbol","Company","Exchange","MarketCap","MarketCap_Display","LastSale","Sector","Industry","Country","IPOYear","IRfit_Score","Phone","Cash","Liabilities","NasdaqURL"];
-  const val=(r,c)=>{const e=ENR[r.Symbol]||{};if(c==="IRfit_Score")return e.score==null?"":e.score;if(c==="Phone")return e.phone||"";if(c==="Cash")return e.cash==null?"":e.cash;if(c==="Liabilities")return e.liab==null?"":e.liab;return r[c];};
+  const cols=["Symbol","Company","Exchange","MarketCap","MarketCap_Display","LastSale","Sector","Industry","Country","IPOYear","IRfit_Score","Short_Shares","Days_to_Cover","Phone","Cash","Liabilities","NasdaqURL"];
+  const val=(r,c)=>{const e=ENR[r.Symbol]||{};if(c==="IRfit_Score")return e.score==null?"":e.score;if(c==="Short_Shares")return e.short==null?"":e.short;if(c==="Days_to_Cover")return e.dtc==null?"":e.dtc;if(c==="Phone")return e.phone||"";if(c==="Cash")return e.cash==null?"":e.cash;if(c==="Liabilities")return e.liab==null?"":e.liab;return r[c];};
   const esc=v=>{const s=String(v==null?"":v);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;};
   const lines=[cols.join(",")].concat(DATA.map(r=>cols.map(c=>esc(val(r,c))).join(",")));
   const blob=new Blob([lines.join("\n")],{type:"text/csv"});
@@ -189,7 +207,25 @@ async function scoreShown(){
   $("#enrichStatus").textContent="Scored "+done+"/"+rows.length+" by IR-fit. Click the IR-fit header to sort, then Download CSV.";
   btn.disabled=false;
 }
-$("#run").onclick=run; $("#search").oninput=render; $("#dl").onclick=download; $("#enrich").onclick=enrichShown; $("#score").onclick=scoreShown;
+async function shortShown(){
+  const q=($("#search").value||"").toLowerCase();
+  const rows=DATA.filter(r=>!q||[r.Symbol,r.Company,r.Sector,r.Industry,r.Country].join(" ").toLowerCase().includes(q));
+  if(!rows.length)return;
+  const btn=$("#short"); btn.disabled=true; $("#enrichStatus").textContent="Pulling FINRA short interest…";
+  try{
+    const syms=rows.slice(0,600).map(r=>r.Symbol).join(",");
+    const resp=await fetch("/api/short?tickers="+encodeURIComponent(syms));
+    const j=await resp.json();
+    if(!resp.ok) throw new Error(j.error||("HTTP "+resp.status));
+    const d=j.data||{}; let hit=0;
+    for(const r of rows){ if(!ENR[r.Symbol]) ENR[r.Symbol]={}; const s=d[r.Symbol]; if(s){ ENR[r.Symbol].short=s.shortShares; ENR[r.Symbol].dtc=s.daysToCover; ENR[r.Symbol].schg=s.windowChangePct; hit++; } else if(ENR[r.Symbol].short===undefined){ ENR[r.Symbol].short=null; } }
+    sortKey="_short"; sortDir=-1; render();
+    $("#enrichStatus").textContent="Short interest for "+hit+"/"+rows.length+" (FINRA settlement "+(j.settlement||"n/a")+"). Sorted by most shorted; click Download CSV to keep it.";
+  }catch(e){ $("#enrichStatus").innerHTML='<span class="err">'+String(e.message||e)+"</span>"; }
+  btn.disabled=false;
+}
+$("#run").onclick=run; $("#search").oninput=render; $("#dl").onclick=download; $("#enrich").onclick=enrichShown; $("#score").onclick=scoreShown; $("#short").onclick=shortShown;
+(function(){var b=document.getElementById('theme');function u(){if(b)b.textContent=document.body.classList.contains('dark')?'☀ Light':'☾ Dark';}if(localStorage.getItem('theme')==='dark')document.body.classList.add('dark');u();if(b)b.onclick=function(){document.body.classList.toggle('dark');localStorage.setItem('theme',document.body.classList.contains('dark')?'dark':'light');u();};})();
 </script>
 </body>
 </html>

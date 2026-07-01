@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Company Report</title>
 <style>
-  :root{--card:#fff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--accent:#2563eb;--chip:#f1f5f9}
+  :root{--card:#fff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--accent:#2563eb;--chip:#f1f5f9;--bg:#f8fafc}
   *{box-sizing:border-box}
-  body{margin:0;font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--ink);background:#f8fafc}
+  body{margin:0;font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--ink);background:var(--bg)}
   header{background:linear-gradient(120deg,#0f172a,#1e3a8a);color:#fff;padding:22px 20px}
   .wrap{max-width:980px;margin:0 auto;padding:0 18px}
   h1{margin:0 0 2px;font-size:20px}header p{margin:0;color:#cbd5e1;font-size:13px}
@@ -32,6 +32,19 @@
   .biz{white-space:pre-wrap;font-size:13.5px;color:#1f2937;max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:12px;background:#fcfdff}
   .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   @media print{nav,.noprint{display:none!important}header{background:#0f172a!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}.panel{break-inside:avoid;box-shadow:none}body{background:#fff}}
+  .themebtn{margin-left:auto;background:transparent;border:1px solid #334155;color:#cbd5e1;border-radius:8px;padding:5px 12px;font-size:12.5px;font-weight:600;cursor:pointer;align-self:center}
+  .themebtn:hover{color:#fff}
+  body.dark{--card:#0f172a;--ink:#e5e7eb;--muted:#94a3b8;--line:#1e293b;--chip:#1e293b;--bg:#0b1220}
+  body.dark .biz{background:#0b1220}
+  body.dark svg{background:#0b1220!important}
+  @media(max-width:640px){
+    .wrap{padding:0 12px}
+    header{padding:16px 14px}
+    h1{font-size:18px}
+    nav{padding:0 8px}
+    nav a{padding:10px 9px;font-size:12.5px}
+    input{width:100%}
+  }
 </style>
 </head>
 <body>
@@ -39,6 +52,7 @@
 <nav><div class="wrap">
   <a href="/">NASDAQ Screener</a>
   <a href="/report.html" class="active">Company Report</a>
+  <button id="theme" class="themebtn">☾ Dark</button>
 </div></nav>
 <div class="wrap">
   <div class="panel noprint">
@@ -179,6 +193,7 @@ function downloadCSV(){
     rows.push(['Toxic financing language', sg.toxicFinancing||'']);
     rows.push(['IR-fit matched signals', (s.matched||[]).join('; ')]);
   }
+  if(CUR.deep&&CUR.deep.short&&CUR.deep.short.data){const sd=CUR.deep.short.data[CUR.d.ticker]; if(sd){ rows.push(['Short shares', sd.shortShares==null?'':sd.shortShares]); rows.push(['Days to cover', sd.daysToCover==null?'':sd.daysToCover]); rows.push(['Short change vs ~60d %', sd.windowChangePct==null?'':sd.windowChangePct]); rows.push(['Short settlement', CUR.deep.short.settlement||'']); }}
   const e=v=>{const s=String(v==null?'':v);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;};
   const csv=rows.map(r=>r.map(e).join(',')).join('\n');
   const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
@@ -188,15 +203,16 @@ async function loadDeep(){
   const t=(CUR.d&&CUR.d.ticker)||''; if(!t)return;
   const btn=$('#loadDeep'); btn.disabled=true; $('#deepStatus').textContent='Pulling liabilities, cash, costs, 90-day volume, and proxy pay…';
   try{
-    const [finR,volR,compR,tenR,sigR]=await Promise.all([
+    const [finR,volR,compR,tenR,sigR,shortR]=await Promise.all([
       fetch('/api/financials?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
       fetch('/api/volume?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
       fetch('/api/comp?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
       (CUR.employees!==undefined)?Promise.resolve({employees:CUR.employees}):fetch('/api/tenk?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
-      fetch('/api/signals?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({}))
+      fetch('/api/signals?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
+      fetch('/api/short?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({}))
     ]);
     if(tenR&&tenR.employees!==undefined) CUR.employees=tenR.employees;
-    CUR.deep={fin:finR,vol:volR,comp:compR,sig:sigR}; CUR.sig=sigR;
+    CUR.deep={fin:finR,vol:volR,comp:compR,sig:sigR,short:shortR}; CUR.sig=sigR;
     const cur=(finR.currency)||'USD'; const cu=v=>cur==='USD'?money(v):(v==null?'—':cur+' '+Math.round(v).toLocaleString());
     const tbl=(title,rows,tag,note)=> (rows&&rows.length)?`<div class="sec"><h3>${title}${tag?` <span class="tag">${tag}</span>`:''}</h3>${rows.map(r=>kv(esc(r.label), cu(r.value), r.asOf||'')).join('')}${note?`<div class="tag" style="margin-top:4px">${note}</div>`:''}</div>`:`<div class="sec"><h3>${title}</h3><div class="muted">Not separately tagged in XBRL.</div></div>`;
     const vol=(volR&&volR.days&&volR.days.length)?volChart(volR):'<div class="sec" style="grid-column:1/-1"><h3>90-day volume</h3><div class="muted">No daily price history available for this ticker.</div></div>';
@@ -208,11 +224,17 @@ async function loadDeep(){
       team += people.length?people.map(p=>kv(esc(p.name), money(p.amount))).join(''):'<div class="muted">Could not parse the proxy table; open the proxy above for names and pay.</div>';
     } else team+='<div class="tag" style="margin-top:6px">No DEF 14A proxy on file.</div>';
     team+='</div>';
+    let trad='<div class="sec"><h3>Short interest <span class="tag">FINRA</span></h3>';
+    const sd=(shortR&&shortR.data)?(shortR.data[t]||shortR.data[Object.keys(shortR.data)[0]]):null;
+    if(sd&&sd.shortShares!=null){ trad+=kv('Short shares',(+sd.shortShares).toLocaleString(),shortR.settlement||''); trad+=kv('Days to cover',sd.daysToCover!=null?sd.daysToCover:'—'); if(sd.windowChangePct!=null) trad+=kv('Change vs ~60d',(sd.windowChangePct>0?'+':'')+sd.windowChangePct+'%'); }
+    else trad+='<div class="muted">No FINRA short interest on file for this symbol.</div>';
+    trad+='</div>';
     $('#deepOut').innerHTML=sigPanel(sigR)+`<div class="panel"><div class="grid">
         ${team}
         ${tbl('Liabilities by type', finR.liabilities, 'SEC XBRL','Individually tagged items may not sum to the total.')}
         ${tbl('Cash composition', finR.cash, 'SEC XBRL')}
         ${tbl('Operating costs (FY)', finR.operatingCosts, 'SEC XBRL','May not sum to total expenses.')}
+        ${trad}
       </div>${vol}
       <div class="muted" style="font-size:11.5px;margin-top:10px">Breakdowns show the most recent value each item is tagged with in SEC XBRL; stale and untagged lines are hidden, so itemized rows may not sum to the total. Phone, email and address are in the Contacts section above; the product narrative is in the business description. Volume and price are daily closes. Executive pay is parsed best-effort from the proxy. Not investment advice.</div></div>`;
     $('#deepStatus').textContent=''; btn.style.display='none';
@@ -247,6 +269,7 @@ function volChart(v){
 $('#go').onclick=build; $('#pdf').onclick=()=>window.print(); $('#csv').onclick=downloadCSV;
 $('#t').addEventListener('keydown',e=>{if(e.key==='Enter')build();});
 const p=new URLSearchParams(location.search).get('t'); if(p){$('#t').value=p; build();}
+(function(){var b=document.getElementById('theme');function u(){if(b)b.textContent=document.body.classList.contains('dark')?'☀ Light':'☾ Dark';}if(localStorage.getItem('theme')==='dark')document.body.classList.add('dark');u();if(b)b.onclick=function(){document.body.classList.toggle('dark');localStorage.setItem('theme',document.body.classList.contains('dark')?'dark':'light');u();};})();
 </script>
 </body>
 </html>
