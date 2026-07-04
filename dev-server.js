@@ -10,6 +10,15 @@ const API = {};
 for (const f of fs.readdirSync(path.join(__dirname, "api"))) {
   if (f.endsWith(".js")) API["/api/" + f.slice(0, -3)] = require("./api/" + f);
 }
+// Mirror the vercel.json rewrites so legacy paths work locally too.
+const REWRITES = {
+  "/api/analysts": ["/api/market", { kind: "analysts" }],
+  "/api/inst": ["/api/market", { kind: "inst" }],
+  "/api/short": ["/api/market", { kind: "short" }],
+  "/api/volume": ["/api/market", { kind: "volume" }],
+  "/api/deficient": ["/api/lists", { kind: "deficient" }],
+  "/api/ipos": ["/api/lists", { kind: "ipos" }],
+};
 
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml" };
 
@@ -20,10 +29,12 @@ http
     res.json = (o) => { res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify(o)); return res; };
     res.send = (s) => { res.end(typeof s === "string" ? s : String(s)); return res; };
 
-    if (API[u.pathname]) {
-      req.query = Object.fromEntries(u.searchParams);
+    let route = u.pathname, extraQuery = null;
+    if (REWRITES[route]) { extraQuery = REWRITES[route][1]; route = REWRITES[route][0]; }
+    if (API[route]) {
+      req.query = Object.assign(Object.fromEntries(u.searchParams), extraQuery || {});
       try {
-        await API[u.pathname](req, res);
+        await API[route](req, res);
       } catch (e) {
         if (!res.headersSent) res.status(500).json({ error: "handler crashed", detail: String((e && e.stack) || e) });
       }
