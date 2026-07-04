@@ -1,7 +1,7 @@
 // Vercel serverless function: GET /api/volume?ticker=XYZ
 // Last ~90 trading days of daily close + volume. Stooq first (no key), NASDAQ fallback.
 async function fetchT(url, opts, ms) { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms || 12000); try { return await fetch(url, Object.assign({ signal: c.signal }, opts || {})); } finally { clearTimeout(t); } }
-const norm = (s) => (s || "").toUpperCase().trim();
+const norm = (s) => (s || "").toUpperCase().trim().replace(/[.\/]/g, "-");
 
 async function yahoo(sym) {
   const url = "https://query1.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(sym) + "?interval=1d&range=6mo";
@@ -45,10 +45,12 @@ module.exports = async (req, res) => {
   const ticker = norm((req.query || {}).ticker);
   if (!ticker) return res.status(400).json({ error: "pass ?ticker=SYMBOL" });
   try {
-    let days = null, source = "yahoo";
-    try { days = await yahoo(ticker); } catch (e) {}
+    // NASDAQ first: Yahoo 429-blocks datacenter IPs and Stooq now runs a
+    // JS proof-of-work wall, so both are dead weight from Vercel.
+    let days = null, source = "nasdaq";
+    try { days = await nasdaqHist(ticker); } catch (e) {}
+    if (!days) { source = "yahoo"; try { days = await yahoo(ticker); } catch (e) {} }
     if (!days) { source = "stooq"; try { days = await stooq(ticker); } catch (e) {} }
-    if (!days) { source = "nasdaq"; try { days = await nasdaqHist(ticker); } catch (e) {} }
     if (!days) return res.status(502).json({ error: "no price history available", ticker });
     days = days.slice(-90);
     const vols = days.map((d) => d.volume).filter((v) => v != null);

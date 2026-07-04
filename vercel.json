@@ -8,6 +8,13 @@
     "api/volume.js": { "maxDuration": 20 },
     "api/comp.js": { "maxDuration": 60 },
     "api/signals.js": { "maxDuration": 45 },
-    "api/short.js": { "maxDuration": 45 }
+    "api/short.js": { "maxDuration": 45 },
+    "api/feed.js": { "maxDuration": 60 },
+    "api/deficient.js": { "maxDuration": 30 },
+    "api/ipos.js": { "maxDuration": 30 },
+    "api/analysts.js": { "maxDuration": 20 },
+    "api/inst.js": { "maxDuration": 20 },
+    "api/officers.js": { "maxDuration": 60 },
+    "api/irfirm.js": { "maxDuration": 60 }
   }
 }

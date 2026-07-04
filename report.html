@@ -51,6 +51,7 @@
 <header><div class="wrap"><h1>Company Report</h1><p>Live pull from SEC and NASDAQ: contacts, financials, filings, and the 10-K business description. Export to PDF or CSV.</p></div></header>
 <nav><div class="wrap">
   <a href="/">NASDAQ Screener</a>
+  <a href="/leads.html">Lead Feed</a>
   <a href="/report.html" class="active">Company Report</a>
   <button id="theme" class="themebtn">☾ Dark</button>
 </div></nav>
@@ -71,7 +72,8 @@ const $=s=>document.querySelector(s);
 let CUR={};
 function money(v){ if(v==null||v==='')return '—'; v=+v; const s=v<0?'-':''; const a=Math.abs(v); if(a>=1e9)return s+'$'+(a/1e9).toFixed(2)+'B'; if(a>=1e6)return s+'$'+(a/1e6).toFixed(1)+'M'; if(a>=1e3)return s+'$'+Math.round(a).toLocaleString(); return s+'$'+a; }
 function kv(k,v,tag){return `<div class="kv"><span>${k}${tag?` <span class="tag">${tag}</span>`:''}</span><b>${v}</b></div>`;}
-function esc(s){return String(s==null?'':s).replace(/</g,'&lt;');}
+function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+function safeUrl(u){try{const x=new URL(String(u||''),location.href);return /^https?:$/.test(x.protocol)?x.href:'';}catch(e){return '';}}
 
 async function build(){
   const t=($('#t').value||'').trim().toUpperCase(); if(!t)return;
@@ -99,7 +101,7 @@ async function build(){
             <h3>Contacts</h3>
             ${kv('Phone', esc(d.phone)||'—','SEC filing')}
             ${kv('HQ', esc(addr),'SEC filing')}
-            ${kv('Website', d.website?`<a href="${esc(d.website)}" target="_blank" rel="noopener">${esc(d.website)}</a>`:'—')}
+            ${kv('Website', safeUrl(d.website)?`<a href="${esc(safeUrl(d.website))}" target="_blank" rel="noopener">${esc(d.website)}</a>`:esc(d.website)||'—')}
             ${kv('IR email', d.emailGuess?esc(d.emailGuess):'—', esc(d.emailNote||''))}
             ${kv('SEC filings', `<a href="${esc(d.secUrl)}" target="_blank" rel="noopener">EDGAR ↗</a>`)}
             ${kv('Latest '+(fl.annualForm||'10-K'), fl.tenKUrl?`<a href="${esc(fl.tenKUrl)}" target="_blank" rel="noopener">${esc(fl.latest10K||'open')} ↗</a>`:esc(fl.latest10K||'—'))}
@@ -107,7 +109,7 @@ async function build(){
           <div class="sec">
             <h3>Market</h3>
             ${kv('Price', q.price?esc(/^\$/.test(String(q.price))?String(q.price):('$'+q.price)):'—','NASDAQ')}
-            ${kv('Market cap', q.marketCap?('$'+(+q.marketCap).toLocaleString()):'—', q.marketCapSource||'NASDAQ')}
+            ${kv('Market cap', q.marketCap?('$'+(+String(q.marketCap).replace(/[^0-9.]/g,'')).toLocaleString()):'—', q.marketCapSource||'NASDAQ')}
             ${kv('Reporting currency', esc(cur))}
             <h3 style="margin-top:12px">Capital-markets activity</h3>
             <div>${flags.join(' ')}</div>
@@ -181,75 +183,145 @@ function downloadCSV(){
     if(dp.comp&&dp.comp.proxyUrl) rows.push(['Proxy (DEF 14A) URL', dp.comp.proxyUrl]);
   }
   if(CUR.sig&&CUR.sig.score!=null){const s=CUR.sig, sg=s.signals||{};
-    rows.push(['IR-fit score', s.score+' ('+s.tier+')']);
+    rows.push(['IR lead score', s.score+' ('+s.tier+')']);
+    rows.push(['Need score', s.need==null?'':s.need]);
+    rows.push(['Ability-to-pay factor', s.ability==null?'':s.ability]);
+    rows.push(['Matched signals', (s.matched||[]).join('; ')]);
+    rows.push(['Cautions', (s.cautions||[]).join('; ')]);
+    rows.push(['Analyst coverage', sg.analysts==null?'':sg.analysts]);
+    rows.push(['Institutional ownership %', sg.institutionalPct==null?'':sg.institutionalPct]);
+    rows.push(['Avg dollar volume/day', sg.advDollars==null?'':sg.advDollars]);
+    rows.push(['Public since (days)', sg.publicSinceDays==null?'':sg.publicSinceDays]);
     rows.push(['Going concern', sg.goingConcern||'']);
     rows.push(['Runway months', sg.runwayMonths==null?'':sg.runwayMonths]);
-    rows.push(['Raises in 24mo', sg.raiseCount24mo]);
+    rows.push(['Registrations 18mo (S-1/S-3)', sg.registrations18mo==null?'':sg.registrations18mo]);
+    rows.push(['Raise closed (270d)', sg.raiseClosed270d||'']);
+    rows.push(['Live shelf S-3', sg.shelfS3||'']);
     rows.push(['Dilution YoY %', sg.dilutionYoYpct==null?'':sg.dilutionYoYpct]);
     rows.push(['Reverse split', sg.reverseSplit?'yes':'']);
     rows.push(['Listing deficiency (8-K 3.01)', sg.deficiency8K301||'']);
     rows.push(['Restatement (8-K 4.02)', sg.restatement8K402||'']);
     rows.push(['Auditor change (8-K 4.01)', sg.auditorChange8K401||'']);
+    rows.push(['Last officer change (8-K 5.02)', sg.lastOfficerChange||'']);
     rows.push(['Toxic financing language', sg.toxicFinancing||'']);
-    rows.push(['IR-fit matched signals', (s.matched||[]).join('; ')]);
   }
-  if(CUR.deep&&CUR.deep.short&&CUR.deep.short.shortShares!=null){const sd=CUR.deep.short; rows.push(['Short shares', sd.shortShares]); rows.push(['Days to cover', sd.daysToCover==null?'':sd.daysToCover]); rows.push(['Short change vs ~60d %', sd.windowChangePct==null?'':sd.windowChangePct]); rows.push(['Short settlement', sd.settlement||'']); }
-  const e=v=>{const s=String(v==null?'':v);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;};
+  if(CUR.deep){const dp=CUR.deep;
+    if(dp.off&&dp.off.ceo) rows.push(['CEO', dp.off.ceo]);
+    if(dp.off&&dp.off.cfo) rows.push(['CFO', dp.off.cfo]);
+    ((dp.off&&dp.off.people)||[]).slice(0,6).forEach(p=>rows.push(['Officer: '+p.name, p.title||'']));
+    if(dp.an&&dp.an.analystCount!=null){rows.push(['Analyst count', dp.an.analystCount]); if((dp.an.brokers||[]).length)rows.push(['Covering brokers', dp.an.brokers.join('; ')]);}
+    if(dp.inst&&dp.inst.institutionalPct!=null){rows.push(['Institutional %', dp.inst.institutionalPct]); rows.push(['Institutional holders', dp.inst.holders==null?'':dp.inst.holders]);}
+    if(dp.ir&&dp.ir.verdict){rows.push(['IR firm verdict', dp.ir.verdict]); if(dp.ir.detectedFirm)rows.push(['Detected IR firm', dp.ir.detectedFirm.firm+' (last seen '+(dp.ir.detectedFirm.lastSeen||'')+')']); if(dp.ir.contactEmail)rows.push(['IR contact email (from releases)', dp.ir.contactEmail]);}
+  }
+  if(CUR.deep&&CUR.deep.short&&CUR.deep.short.shortShares!=null){const sd=CUR.deep.short; rows.push(['Short shares', sd.shortShares]); rows.push(['Days to cover', sd.daysToCover==null?'':sd.daysToCover]); rows.push(['Short change %'+(sd.windowFrom?(' vs '+sd.windowFrom):''), sd.windowChangePct==null?'':sd.windowChangePct]); rows.push(['Short settlement', sd.settlement||'']); }
+  const guard=v=>{const s=String(v==null?'':v);return /^[=+\-@]/.test(s)?("'"+s):s;};
+  const e=v=>{const s=guard(v);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;};
   const csv=rows.map(r=>r.map(e).join(',')).join('\n');
   const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
   a.download=(d.ticker||'company')+'_report.csv'; a.click();
 }
 async function loadDeep(){
   const t=(CUR.d&&CUR.d.ticker)||''; if(!t)return;
-  const btn=$('#loadDeep'); btn.disabled=true; $('#deepStatus').textContent='Pulling liabilities, cash, costs, 90-day volume, and proxy pay…';
+  const btn=$('#loadDeep'); btn.disabled=true; $('#deepStatus').textContent='Pulling financials, volume, pay, leadership, coverage, ownership and IR-firm intel…';
   try{
-    const [finR,volR,compR,tenR,sigR,shortR]=await Promise.all([
+    const [finR,volR,compR,tenR,sigR,shortR,offR,anR,instR,irR]=await Promise.all([
       fetch('/api/financials?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
       fetch('/api/volume?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
       fetch('/api/comp?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
       (CUR.employees!==undefined)?Promise.resolve({employees:CUR.employees}):fetch('/api/tenk?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
       fetch('/api/signals?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
-      fetch('/api/short?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({}))
+      fetch('/api/short?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
+      fetch('/api/officers?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
+      fetch('/api/analysts?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
+      fetch('/api/inst?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
+      fetch('/api/irfirm?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({}))
     ]);
     if(tenR&&tenR.employees!==undefined) CUR.employees=tenR.employees;
-    CUR.deep={fin:finR,vol:volR,comp:compR,sig:sigR,short:shortR}; CUR.sig=sigR;
+    CUR.deep={fin:finR,vol:volR,comp:compR,sig:sigR,short:shortR,off:offR,an:anR,inst:instR,ir:irR}; CUR.sig=sigR;
     const cur=(finR.currency)||'USD'; const cu=v=>cur==='USD'?money(v):(v==null?'—':cur+' '+Math.round(v).toLocaleString());
     const tbl=(title,rows,tag,note)=> (rows&&rows.length)?`<div class="sec"><h3>${title}${tag?` <span class="tag">${tag}</span>`:''}</h3>${rows.map(r=>kv(esc(r.label), cu(r.value), r.asOf||'')).join('')}${note?`<div class="tag" style="margin-top:4px">${note}</div>`:''}</div>`:`<div class="sec"><h3>${title}</h3><div class="muted">Not separately tagged in XBRL.</div></div>`;
     const vol=(volR&&volR.days&&volR.days.length)?volChart(volR):'<div class="sec" style="grid-column:1/-1"><h3>90-day volume</h3><div class="muted">No daily price history available for this ticker.</div></div>';
     const people=(compR&&compR.parsed)||[];
-    let team='<div class="sec"><h3>Team &amp; key people</h3>';
-    team += (CUR.employees&&CUR.employees.count)?kv('Employees',(+CUR.employees.count).toLocaleString(),'10-K'):'<div class="muted">Headcount not stated in the 10-K.</div>';
+    let team='<div class="sec"><h3>Leadership &amp; team</h3>';
+    const offs=(offR&&offR.people)||[];
+    if(offR&&(offR.ceo||offR.cfo)){ if(offR.ceo)team+=kv('CEO',esc(offR.ceo),'Form 3/4'); if(offR.cfo)team+=kv('CFO',esc(offR.cfo),'Form 3/4'); }
+    for(const p of offs.slice(0,6)){ if(offR&&(p.name===offR.ceo||p.name===offR.cfo))continue; team+=kv(esc(p.name), esc(p.title||''), p.asOf||''); }
+    if(offR&&offR.officerChange8K) team+=kv('Last officer-change 8-K (5.02)', esc(offR.officerChange8K), 'buying window if a new CFO');
+    team += (CUR.employees&&CUR.employees.count)?kv('Employees',(+CUR.employees.count).toLocaleString(),'10-K'):'';
     if(compR&&compR.proxyUrl){
       team+=`<div class="tag" style="margin:8px 0 2px">Named executives — total pay · <a href="${esc(compR.proxyUrl)}" target="_blank" rel="noopener">proxy ${esc(compR.proxyDate||'')} ↗</a></div>`;
       team += people.length?people.map(p=>kv(esc(p.name), money(p.amount))).join(''):'<div class="muted">Could not parse the proxy table; open the proxy above for names and pay.</div>';
     } else team+='<div class="tag" style="margin-top:6px">No DEF 14A proxy on file.</div>';
     team+='</div>';
+    let cov='<div class="sec"><h3>Coverage &amp; ownership <span class="tag">NASDAQ</span></h3>';
+    const anN=(anR&&anR.analystCount!=null)?anR.analystCount:null;
+    cov+=kv('Sell-side analysts', anN==null?'—':(anN===0?'<b style="color:#dc2626">0 — uncovered</b>':anN));
+    if(anR&&(anR.brokers||[]).length) cov+=kv('Covering brokers', esc(anR.brokers.join(', ')));
+    cov+=kv('Institutional ownership', (instR&&instR.institutionalPct!=null)?instR.institutionalPct+'%':'—', instR&&instR.holders!=null?instR.holders+' holders':'');
+    if(instR&&(instR.newPositions!=null||instR.soldOut!=null)) cov+=kv('Holder churn (qtr)', '+'+(instR.newPositions||0)+' new / −'+(instR.soldOut||0)+' sold out');
+    cov+='</div>';
+    let irf='<div class="sec"><h3>Incumbent IR firm <span class="tag">EDGAR press releases</span></h3>';
+    if(irR&&irR.verdict){
+      const vcol={'has-agency':'#b91c1c','stale-agency':'#ea580c','no-known-agency':'#166534','no-ir-presence':'#166534'}[irR.verdict]||'#475569';
+      irf+='<div style="font-weight:700;color:'+vcol+'">'+esc((irR.detectedFirm&&irR.detectedFirm.firm)||({'no-known-agency':'No known agency detected','no-ir-presence':'No IR presence in filings'}[irR.verdict]||irR.verdict))+'</div>';
+      irf+='<div class="muted" style="font-size:12px;margin-top:2px">'+esc((irR.verdictHelp||{})[irR.verdict]||'')+'</div>';
+      if(irR.detectedFirm&&irR.detectedFirm.lastSeen) irf+=kv('Last seen', esc(irR.detectedFirm.lastSeen));
+      if(irR.contactEmail) irf+=kv('IR contact in releases', esc(irR.contactEmail));
+    } else irf+='<div class="muted">Check unavailable.</div>';
+    irf+='</div>';
     let trad='<div class="sec"><h3>Short interest <span class="tag">FINRA</span></h3>';
     const sd=(shortR&&shortR.shortShares!=null)?shortR:null;
-    if(sd){ trad+=kv('Short shares',(+sd.shortShares).toLocaleString(),sd.settlement||''); trad+=kv('Days to cover',sd.daysToCover!=null?sd.daysToCover:'—'); if(sd.windowChangePct!=null) trad+=kv('Change vs ~60d',(sd.windowChangePct>0?'+':'')+sd.windowChangePct+'%'); }
+    if(sd){ const wl=sd.windowFrom?('vs '+sd.windowFrom):'vs prior period'; trad+=kv('Short shares',(+sd.shortShares).toLocaleString(),sd.settlement||''); trad+=kv('Days to cover',sd.daysToCover!=null?sd.daysToCover:'—'); if(sd.windowChangePct!=null) trad+=kv('Change '+wl,(sd.windowChangePct>0?'+':'')+sd.windowChangePct+'%'); }
     else trad+='<div class="muted">No FINRA short interest on file for this symbol.</div>';
     trad+='</div>';
-    $('#deepOut').innerHTML=sigPanel(sigR)+`<div class="panel"><div class="grid">
+    $('#deepOut').innerHTML=sigPanel(sigR)+pitchPanel(sigR,anR,instR,irR,volR)+`<div class="panel"><div class="grid">
         ${team}
+        ${cov}
+        ${irf}
+        ${trad}
         ${tbl('Liabilities by type', finR.liabilities, 'SEC XBRL','Individually tagged items may not sum to the total.')}
         ${tbl('Cash composition', finR.cash, 'SEC XBRL')}
         ${tbl('Operating costs (FY)', finR.operatingCosts, 'SEC XBRL','May not sum to total expenses.')}
-        ${trad}
       </div>${vol}
-      <div class="muted" style="font-size:11.5px;margin-top:10px">Breakdowns show the most recent value each item is tagged with in SEC XBRL; stale and untagged lines are hidden, so itemized rows may not sum to the total. Phone, email and address are in the Contacts section above; the product narrative is in the business description. Volume and price are daily closes. Executive pay is parsed best-effort from the proxy. Not investment advice.</div></div>`;
-    $('#deepStatus').textContent=''; btn.style.display='none';
+      <div class="muted" style="font-size:11.5px;margin-top:10px">Breakdowns show the most recent value each item is tagged with in SEC XBRL; stale and untagged lines are hidden, so itemized rows may not sum to the total. Officer names come from Form 3/4/5 insider filings; analyst and institutional data from NASDAQ public pages; IR-firm detection scans press releases filed to EDGAR (partial coverage). Executive pay is parsed best-effort from the proxy. Not investment advice.</div></div>`;
+    $('#deepStatus').textContent=''; const dp=btn.closest('.panel'); if(dp)dp.style.display='none'; else btn.style.display='none';
   }catch(e){ $('#deepStatus').innerHTML='<span class="err">'+esc(e.message||e)+'</span>'; btn.disabled=false; }
 }
 function sigPanel(s){
   if(!s||s.score==null) return '';
-  const colors={Hot:'#dc2626',Warm:'#ea580c',Watch:'#0891b2',Low:'#64748b'};
+  const colors={Hot:'#dc2626',Warm:'#ea580c',Watch:'#0891b2',Low:'#64748b',Avoid:'#374151'};
   const c=colors[s.tier]||'#64748b';
   const chips=(s.matched||[]).map(m=>`<span class="flag" style="background:#eef2ff;color:#3730a3">${esc(m)}</span>`).join(' ');
+  const cauts=(s.cautions||[]).map(m=>`<span class="flag">${esc(m)}</span>`).join(' ');
+  const sub=(s.need!=null&&s.ability!=null)?`Need ${s.need}/100 × Ability-to-pay ${s.ability} ${esc((s.abilityNotes||[]).join(' · '))}`:'';
   return `<div class="panel"><div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
       <div style="font-size:30px;font-weight:800;color:${c};line-height:1">${s.score}<span style="font-size:13px;color:#64748b;font-weight:600">/100</span></div>
-      <div><div style="font-weight:700;color:${c}">${esc(s.tier)} — capital-need / IR-fit</div>
-      <div class="muted" style="font-size:12px">Composite of going concern, runway, raise cadence, dilution, listing distress and filing red flags, all SEC-sourced.</div></div></div>
-      <div style="margin-top:10px;line-height:2">${chips||'<span class="muted">No elevated capital-need signals found.</span>'}</div></div>`;
+      <div><div style="font-weight:700;color:${c}">${esc(s.tier)} — IR lead score</div>
+      <div class="muted" style="font-size:12px">${sub||'Visibility need × ability to fund a retainer, all from public filings.'}</div></div></div>
+      ${s.partial?'<div class="muted" style="font-size:12px;margin-top:6px;color:#b45309">⚠ EDGAR search was flaky during scoring — going-concern/toxic checks may be missing. Re-run for a complete score.</div>':''}
+      <div style="margin-top:10px;line-height:2">${chips||'<span class="muted">No elevated need signals found.</span>'}</div>
+      ${cauts?`<div style="margin-top:6px;line-height:2"><span class="tag">CAUTIONS</span> ${cauts}</div>`:''}</div>`;
+}
+function pitchPanel(s,anR,instR,irR,volR){
+  const sg=(s&&s.signals)||{};
+  const bullets=[];
+  const anN=(anR&&anR.analystCount!=null)?anR.analystCount:sg.analysts;
+  if(anN===0) bullets.push('<b>Zero sell-side coverage.</b> Nobody is telling this story to institutions — coverage sponsorship is the pitch.');
+  else if(anN!=null&&anN<=2) bullets.push('<b>Only '+anN+' analyst'+(anN>1?'s':'')+' cover'+(anN>1?'':'s')+' the name.</b> One departure orphans the stock.');
+  const ip=(instR&&instR.institutionalPct!=null)?instR.institutionalPct:sg.institutionalPct;
+  if(ip!=null&&ip<25) bullets.push('<b>Institutional ownership is '+ip+'%.</b> The holder base is retail-heavy; targeting + non-deal roadshows broaden it.');
+  const adv=sg.advDollars!=null?sg.advDollars:((volR&&volR.avgVolume&&sg.price)?Math.round(volR.avgVolume*sg.price):null);
+  if(adv!=null&&adv<250000) bullets.push('<b>~$'+Math.round(adv/1000)+'K/day dollar volume.</b> Institutions need roughly $250K/day to build a position — liquidity locks them out today.');
+  if(sg.publicSinceDays!=null&&sg.publicSinceDays<=540) bullets.push('<b>Public only ~'+Math.round(sg.publicSinceDays/30)+' months.</b> Post-IPO drift window: no coverage, no institutional following, first public-company earnings cycles.');
+  if(sg.raiseClosed270d) bullets.push('<b>Closed a raise on '+esc(sg.raiseClosed270d)+'.</b> Cash for a program is in the bank — and new investors were promised a story.');
+  if(sg.shelfS3) bullets.push('<b>Live shelf (S-3, '+esc(sg.shelfS3)+').</b> The next takedown prices off visibility and liquidity built now.');
+  if(sg.deficiency8K301) bullets.push('<b>Listing deficiency notice ('+esc(sg.deficiency8K301)+').</b> A 180-day clock the board is watching.');
+  if(sg.lastOfficerChange) bullets.push('<b>Officer/board change '+esc(sg.lastOfficerChange)+'.</b> If it was the CFO seat, the vendor review window is open.');
+  if(irR&&(irR.verdict==='no-known-agency'||irR.verdict==='no-ir-presence')) bullets.push('<b>No IR agency detected</b> in filed press releases — greenfield, not displacement.');
+  else if(irR&&irR.verdict==='stale-agency'&&irR.detectedFirm) bullets.push('<b>'+esc(irR.detectedFirm.firm)+' last seen '+esc(irR.detectedFirm.lastSeen||'')+'</b> — possible agency churn; re-pitch window.');
+  else if(irR&&irR.verdict==='has-agency'&&irR.detectedFirm) bullets.push('<b>Incumbent: '+esc(irR.detectedFirm.firm)+'.</b> Displacement play — "what has the current program delivered?"');
+  if(!bullets.length) return '';
+  return '<div class="panel"><h3 style="margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#475569">Pitch angles — why they need IR now</h3><ul style="margin:6px 0 0 18px;padding:0;line-height:1.7;font-size:13.5px">'+bullets.map(b=>'<li>'+b+'</li>').join('')+'</ul><div class="muted" style="font-size:11.5px;margin-top:6px">Auto-generated from public filings and market data. Verify before quoting on a call.</div></div>';
 }
 function volChart(v){
   const days=v.days||[]; if(!days.length) return '';

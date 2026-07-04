@@ -8,7 +8,8 @@ let TMAP = null;
 const MAXFETCH = 3000000; // cap processing to first ~3MB of the doc
 const MAXOUT = 16000;     // characters of business text to return
 
-async function jget(url) { const r = await fetch(url, { headers: SEC_H }); if (!r.ok) { const e = new Error("HTTP " + r.status); e.status = r.status; throw e; } return r.json(); }
+async function fetchT(url, opts, ms) { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms || 15000); try { return await fetch(url, Object.assign({ signal: c.signal }, opts || {})); } finally { clearTimeout(t); } }
+async function jget(url) { const r = await fetchT(url, { headers: SEC_H }, 12000); if (!r.ok) { const e = new Error("HTTP " + r.status); e.status = r.status; throw e; } return r.json(); }
 async function tmap() { if (TMAP) return TMAP; const d = await jget("https://www.sec.gov/files/company_tickers.json"); const m = {}; for (const k in d) { const t = (d[k].ticker || "").toUpperCase(); if (t) m[t] = d[k].cik_str; } TMAP = m; return m; }
 const norm = (s) => (s || "").toUpperCase().trim().replace(/[\/.]/g, "-");
 
@@ -30,11 +31,11 @@ function htmlToText(html) {
 function extractBusiness(text, form) {
   let startRe, endRe;
   if (form === "20-F") { // foreign private issuer: Item 4 Information on the Company -> Item 5 MD&A
-    startRe = /item\s*4\b[.\s—\-:]*(information on the company|business overview)/gi;
-    endRe = /item\s*5\b[.\s—\-:]*operating\s+(and|&)\s+financial\s+review/gi;
+    startRe = /item\s*4\b[.\s—–\-:]*(information on the company|business overview)/gi;
+    endRe = /item\s*5\b[.\s—–\-:]*operating\s+(and|&)\s+financial\s+review/gi;
   } else {
-    startRe = /item\s*1\.?\s*[—\-:]*\s*business\b/gi;
-    endRe = /item\s*1a\.?\s*[—\-:]*\s*risk\s*factors\b/gi;
+    startRe = /item\s*1\.?\s*[—–\-:]*\s*business\b/gi;
+    endRe = /item\s*1a\.?\s*[—–\-:]*\s*risk\s*factors\b/gi;
   }
   const starts = []; let m;
   while ((m = startRe.exec(text))) starts.push(m.index);
@@ -76,7 +77,7 @@ module.exports = async (req, res) => {
       }
     }
     if (!url) return res.status(404).json({ error: "no annual report (10-K/20-F/40-F) on file", ticker });
-    const r = await fetch(url, { headers: { "User-Agent": SEC_H["User-Agent"] } });
+    const r = await fetchT(url, { headers: { "User-Agent": SEC_H["User-Agent"] } }, 30000);
     if (!r.ok) return res.status(502).json({ error: "could not fetch annual report", status: r.status, tenKUrl: url });
     const html = await r.text();
     const text = htmlToText(html);
@@ -85,8 +86,13 @@ module.exports = async (req, res) => {
     const truncated = body.length > MAXOUT;
     if (truncated) body = body.slice(0, MAXOUT) + "…";
     let employees = null;
-    const em = text.match(/(?:had|have|employ(?:ed|s)?)\s+(?:approximately|about|nearly|over|more than\s+)?\s*([0-9][0-9,]{0,6})\s+(?:full[- ]?time\s+|full[- ]?time\s+equivalent\s+|fte\s+)?(?:employees|team members|people|staff)/i) || text.match(/([0-9][0-9,]{0,6})\s+(?:full[- ]?time\s+)?(?:employees|team members)/i);
-    if (em) { const n = parseInt(em[1].replace(/,/g, ""), 10); if (n > 0 && n < 3000000) { const at = Math.max(0, em.index - 70); employees = { count: n, context: text.slice(at, em.index + em[0].length + 25).replace(/\s+/g, " ").trim() }; } }
+    // Prefer the isolated Item 1 text and require a first-person anchor so
+    // "competitors with 10,000 employees" in risk factors doesn't match.
+    const scopes = ex.found ? [ex.text, text] : [text];
+    for (const scope of scopes) {
+      const em = scope.match(/(?:we|the company|our company|[A-Z][\w.]* (?:had|has))[^.\n]{0,60}?(?:had|have|has|employ(?:ed|s)?)\s+(?:approximately|about|nearly|over|more than\s+)?\s*([0-9][0-9,]{0,6})\s+(?:full[- ]?time\s+|full[- ]?time\s+equivalent\s+|fte\s+)?(?:employees|team members|people|staff)/i);
+      if (em) { const n = parseInt(em[1].replace(/,/g, ""), 10); if (n > 0 && n < 3000000) { const at = Math.max(0, em.index - 70); employees = { count: n, context: scope.slice(at, em.index + em[0].length + 25).replace(/\s+/g, " ").trim() }; break; } }
+    }
     res.setHeader("Cache-Control", "s-maxage=86400");
     return res.status(200).json({ ticker, form, tenKUrl: url, tenKDate: date, isolated: ex.found, truncated, business: body, employees });
   } catch (e) {

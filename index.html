@@ -62,6 +62,7 @@
 <header><div class="wrap"><h1>US Market-Cap Screener</h1><p>Filter NASDAQ, NYSE &amp; AMEX companies by market capitalization — live data from NASDAQ.</p></div></header>
 <nav><div class="wrap">
   <a href="/" class="active">NASDAQ Screener</a>
+  <a href="/leads.html">Lead Feed</a>
   <a href="/report.html">Company Report</a>
   <button id="theme" class="themebtn">☾ Dark</button>
 </div></nav>
@@ -101,17 +102,20 @@
       <span id="enrichStatus" class="note" style="margin:0"></span>
     </div>
     <div class="tablewrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
-    <div class="note">Market cap, sector, industry and IPO year come from NASDAQ. Click a row&rsquo;s <b>Report</b> for the full company profile, or <b>Enrich shown</b> to pull phone, cash and liabilities from SEC for the rows in view (up to 60) and add them to the CSV.</div>
+    <div class="note">Market cap, sector, industry and IPO year come from NASDAQ. <b>Score IR-fit</b> ranks the shown rows (up to 150, in parallel) by <i>Need &times; Ability-to-pay</i> &mdash; coverage gap, institutional gap, liquidity, trigger events, cash &mdash; and fills the Cov / Inst% columns; hover a score for the reasons, &ldquo;Avoid&rdquo; = hard disqualifier. <b>Enrich shown</b> pulls phone, cash and liabilities from SEC (up to 60). Check the <a href="/leads.html">Lead Feed</a> for this week&rsquo;s trigger events across the whole market.</div>
   </div>
 </div>
 <script>
 const $=s=>document.querySelector(s);
 let DATA=[], sortKey="MarketCap", sortDir=-1;
 const ENR={};
-const COLS=[["Symbol","Symbol"],["Company","Company"],["Exchange","Exch"],["MarketCap_Display","Mkt Cap"],["LastSale","Last"],["Sector","Sector"],["Industry","Industry"],["Country","Country"],["IPOYear","IPO"],["_score","IR-fit"],["_short","Short"],["_phone","Phone"],["_cash","Cash"],["_liab","Liabilities"],["_report","Report"]];
+const COLS=[["Symbol","Symbol"],["Company","Company"],["Exchange","Exch"],["MarketCap_Display","Mkt Cap"],["LastSale","Last"],["Sector","Sector"],["Industry","Industry"],["Country","Country"],["IPOYear","IPO"],["_score","IR-fit"],["_analysts","Cov"],["_inst","Inst%"],["_short","Short"],["_phone","Phone"],["_cash","Cash"],["_liab","Liabilities"],["_report","Report"]];
 function fmtUSD(v){v=+v;const a=Math.abs(v),s=v<0?"-":"";if(a>=1e9)return s+"$"+(a/1e9).toFixed(2)+"B";if(a>=1e6)return s+"$"+(a/1e6).toFixed(1)+"M";if(a>=1e3)return s+"$"+Math.round(a).toLocaleString();return s+"$"+a;}
 function fmtSh(v){v=+v;const a=Math.abs(v);if(a>=1e9)return (v/1e9).toFixed(2)+"B";if(a>=1e6)return (v/1e6).toFixed(1)+"M";if(a>=1e3)return Math.round(v/1e3)+"K";return ""+v;}
-function gv(r,k){const e=ENR[r.Symbol]||{};if(k==="_cash")return e.cash;if(k==="_liab")return e.liab;if(k==="_score")return e.score;if(k==="_short")return e.short;if(k==="_phone")return e.phone||"";return r[k];}
+function gv(r,k){const e=ENR[r.Symbol]||{};if(k==="_cash")return e.cash;if(k==="_liab")return e.liab;if(k==="_score")return e.score;if(k==="_short")return e.short;if(k==="_phone")return e.phone||"";if(k==="_analysts")return e.analysts;if(k==="_inst")return e.inst;return r[k];}
+function saveENR(){try{localStorage.setItem('enr_'+new Date().toISOString().slice(0,10),JSON.stringify(ENR));}catch(e){}}
+function loadENR(){try{const k='enr_'+new Date().toISOString().slice(0,10);const v=JSON.parse(localStorage.getItem(k)||'{}');Object.assign(ENR,v);Object.keys(localStorage).forEach(x=>{if(/^enr_/.test(x)&&x!==k)localStorage.removeItem(x);});}catch(e){}}
+loadENR();
 
 function chips(m){
   const s=$("#summary"); s.innerHTML="";
@@ -123,16 +127,18 @@ function render(){
   let rows=DATA.filter(r=>!q||[r.Symbol,r.Company,r.Sector,r.Industry,r.Country].join(" ").toLowerCase().includes(q));
   rows.sort((a,b)=>{let A=gv(a,sortKey),B=gv(b,sortKey);const an=typeof A==="number",bn=typeof B==="number";if(an||bn){A=an?A:-Infinity;B=bn?B:-Infinity;return (A-B)*sortDir;}return String(A==null?"":A).localeCompare(String(B==null?"":B))*sortDir;});
   const thead=$("#tbl thead"), tb=$("#tbl tbody");
-  const numCols={MarketCap_Display:1,_cash:1,_liab:1,_score:1,_short:1};
+  const numCols={MarketCap_Display:1,_cash:1,_liab:1,_score:1,_short:1,_analysts:1,_inst:1};
   thead.innerHTML="<tr>"+COLS.map(([k,l])=>'<th data-k="'+k+'" class="'+(numCols[k]?"num":"")+'">'+l+"</th>").join("")+"</tr>";
   tb.innerHTML=rows.map(r=>{const e=ENR[r.Symbol]||{};return "<tr>"+COLS.map(([k])=>{
     if(k==="Symbol") return '<td><a href="'+(r.NasdaqURL||"#")+'" target="_blank" rel="noopener">'+r.Symbol+"</a></td>";
     if(k==="MarketCap_Display") return '<td class="num">'+(r.MarketCap_Display||"")+"</td>";
     if(k==="_report") return '<td><a href="/report.html?t='+encodeURIComponent(r.Symbol)+'" target="_blank" rel="noopener">open ↗</a></td>';
-    if(k==="_phone") return "<td>"+(e.phone||"")+"</td>";
+    if(k==="_phone") return "<td>"+String(e.phone||"").replace(/</g,"&lt;")+"</td>";
     if(k==="_cash") return '<td class="num">'+(e.cash!=null?fmtUSD(e.cash):"")+"</td>";
     if(k==="_liab") return '<td class="num">'+(e.liab!=null?fmtUSD(e.liab):"")+"</td>";
-    if(k==="_score"){const sc=e.score; if(sc==null)return "<td></td>"; const col={Hot:"#dc2626",Warm:"#ea580c",Watch:"#0891b2",Low:"#64748b"}[e.tier]||"#475569"; return '<td class="num" style="color:'+col+';font-weight:700">'+sc+"</td>";}
+    if(k==="_analysts") return '<td class="num">'+(e.analysts==null?(e.scoreErr?"":""):e.analysts)+"</td>";
+    if(k==="_inst") return '<td class="num">'+(e.inst==null?"":e.inst+"%")+"</td>";
+    if(k==="_score"){const sc=e.score; if(sc==null)return e.scoreErr?'<td class="num" title="scoring failed — click Score again to retry" style="color:#b91c1c">!</td>':"<td></td>"; const col={Hot:"#dc2626",Warm:"#ea580c",Watch:"#0891b2",Low:"#64748b",Avoid:"#374151"}[e.tier]||"#475569"; const tip=((e.matched||[]).concat((e.cautions||[]).map(c=>"⚠ "+c))).join("\n"); return '<td class="num" style="color:'+col+';font-weight:700" title="'+tip.replace(/"/g,"&quot;")+'">'+sc+(e.tier==="Avoid"?"✕":"")+"</td>";}
     if(k==="_short"){if(e.short==null)return "<td></td>"; const tip="days to cover "+(e.dtc==null?"n/a":e.dtc)+(e.schg!=null?(" · "+(e.schg>0?"+":"")+e.schg+"% vs ~60d"):""); return '<td class="num" title="'+tip+'">'+fmtSh(e.short)+"</td>";}
     const v=r[k]==null?"":r[k];
     return "<td>"+String(v).replace(/</g,"&lt;")+"</td>";
@@ -161,9 +167,21 @@ async function run(){
   }finally{$("#run").disabled=false;}
 }
 function download(){
-  const cols=["Symbol","Company","Exchange","MarketCap","MarketCap_Display","LastSale","Sector","Industry","Country","IPOYear","IRfit_Score","Short_Shares","Days_to_Cover","Phone","Cash","Liabilities","NasdaqURL"];
-  const val=(r,c)=>{const e=ENR[r.Symbol]||{};if(c==="IRfit_Score")return e.score==null?"":e.score;if(c==="Short_Shares")return e.short==null?"":e.short;if(c==="Days_to_Cover")return e.dtc==null?"":e.dtc;if(c==="Phone")return e.phone||"";if(c==="Cash")return e.cash==null?"":e.cash;if(c==="Liabilities")return e.liab==null?"":e.liab;return r[c];};
-  const esc=v=>{const s=String(v==null?"":v);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;};
+  const cols=["Symbol","Company","Exchange","MarketCap","MarketCap_Display","LastSale","Sector","Industry","Country","IPOYear","IRfit_Score","IRfit_Tier","Need","Ability","Matched_Signals","Cautions","Analyst_Coverage","Institutional_Pct","Short_Shares","Days_to_Cover","Phone","Cash","Liabilities","NasdaqURL"];
+  const val=(r,c)=>{const e=ENR[r.Symbol]||{};
+    if(c==="IRfit_Score")return e.score==null?"":e.score;
+    if(c==="IRfit_Tier")return e.tier||"";
+    if(c==="Need")return e.need==null?"":e.need;
+    if(c==="Ability")return e.ability==null?"":e.ability;
+    if(c==="Matched_Signals")return (e.matched||[]).join("; ");
+    if(c==="Cautions")return (e.cautions||[]).join("; ");
+    if(c==="Analyst_Coverage")return e.analysts==null?"":e.analysts;
+    if(c==="Institutional_Pct")return e.inst==null?"":e.inst;
+    if(c==="Short_Shares")return e.short==null?"":e.short;
+    if(c==="Days_to_Cover")return e.dtc==null?"":e.dtc;
+    if(c==="Phone")return e.phone||"";if(c==="Cash")return e.cash==null?"":e.cash;if(c==="Liabilities")return e.liab==null?"":e.liab;return r[c];};
+  const guard=v=>{const s=String(v==null?"":v);return /^[=+\-@]/.test(s)?("'"+s):s;};
+  const esc=v=>{const s=guard(v);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;};
   const lines=[cols.join(",")].concat(DATA.map(r=>cols.map(c=>esc(val(r,c))).join(",")));
   const blob=new Blob([lines.join("\n")],{type:"text/csv"});
   const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
@@ -185,26 +203,37 @@ async function enrichShown(){
     }
     done++; $("#enrichStatus").textContent="Enriching "+done+"/"+rows.length+"…"; render();
   }
+  saveENR();
   $("#enrichStatus").textContent="Enriched "+done+"/"+rows.length+" — phone, cash, liabilities from SEC. Download CSV to keep it.";
   btn.disabled=false;
 }
 async function scoreShown(){
   const q=($("#search").value||"").toLowerCase();
-  const rows=DATA.filter(r=>!q||[r.Symbol,r.Company,r.Sector,r.Industry,r.Country].join(" ").toLowerCase().includes(q)).slice(0,30);
+  const all=DATA.filter(r=>!q||[r.Symbol,r.Company,r.Sector,r.Industry,r.Country].join(" ").toLowerCase().includes(q));
+  const rows=all.slice(0,150);
   if(!rows.length)return;
-  const btn=$("#score"); btn.disabled=true; let done=0;
-  for(const r of rows){
-    if(!ENR[r.Symbol]) ENR[r.Symbol]={};
-    if(ENR[r.Symbol].score===undefined){
-      try{const resp=await fetch("/api/signals?ticker="+encodeURIComponent(r.Symbol));
-        if(resp.ok){const d=await resp.json();ENR[r.Symbol].score=(d.score==null?null:d.score);ENR[r.Symbol].tier=d.tier||"";}
-        else ENR[r.Symbol].score=null;
-      }catch(e){ENR[r.Symbol].score=null;}
-      await new Promise(s=>setTimeout(s,200));
-    }
-    done++; $("#enrichStatus").textContent="Scoring "+done+"/"+rows.length+"…"; render();
-  }
-  $("#enrichStatus").textContent="Scored "+done+"/"+rows.length+" by IR-fit. Click the IR-fit header to sort, then Download CSV.";
+  const btn=$("#score"); btn.disabled=true; let done=0, failed=0;
+  const todo=rows.filter(r=>{if(!ENR[r.Symbol])ENR[r.Symbol]={};const e=ENR[r.Symbol];return e.score===undefined||e.scoreErr;});
+  const scoreOne=async(r)=>{
+    const e=ENR[r.Symbol];
+    const price=parseFloat(String(r.LastSale||"").replace(/[^0-9.]/g,""));
+    const u="/api/signals?ticker="+encodeURIComponent(r.Symbol)
+      +(isFinite(price)&&price>0?"&price="+price:"")
+      +(r.MarketCap?"&cap="+r.MarketCap:"")
+      +(r.IPOYear?"&ipo="+encodeURIComponent(r.IPOYear):"");
+    try{const resp=await fetch(u);
+      if(resp.ok){const d=await resp.json();
+        Object.assign(e,{score:(d.score==null?null:d.score),tier:d.tier||"",need:d.need,ability:d.ability,matched:d.matched||[],cautions:d.cautions||[],scoreErr:false});
+        const sg=d.signals||{}; if(sg.analysts!=null)e.analysts=sg.analysts; if(sg.institutionalPct!=null)e.inst=sg.institutionalPct;
+        if(d.partial){e.scoreErr=true;failed++;}
+      } else {delete e.score;e.scoreErr=true;failed++;}
+    }catch(x){delete e.score;e.scoreErr=true;failed++;}
+    done++; if(done%3===0||done===todo.length){$("#enrichStatus").textContent="Scoring "+done+"/"+todo.length+"…"; render();}
+  };
+  const CONC=4; let idx=0;
+  await Promise.all(Array.from({length:Math.min(CONC,todo.length)},async()=>{while(idx<todo.length){const r=todo[idx++];await scoreOne(r);}}));
+  saveENR(); sortKey="_score"; sortDir=-1; render();
+  $("#enrichStatus").textContent="Scored "+(done-failed)+"/"+todo.length+(failed?" ("+failed+" failed/partial — click Score again to retry those)":"")+(all.length>150?" — top 150 of "+all.length+" shown rows":"")+". Sorted by IR-fit; hover a score for the why. Scores kept for today in this browser.";
   btn.disabled=false;
 }
 async function shortShown(){
@@ -223,7 +252,7 @@ async function shortShown(){
     }
     done++; $("#enrichStatus").textContent="Short interest "+done+"/"+rows.length+"…"; render();
   }
-  sortKey="_short"; sortDir=-1; render();
+  saveENR(); sortKey="_short"; sortDir=-1; render();
   $("#enrichStatus").textContent="Short interest for "+hit+"/"+rows.length+" (NASDAQ). Sorted by most shorted; Download CSV to keep it.";
   btn.disabled=false;
 }

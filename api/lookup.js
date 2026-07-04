@@ -44,9 +44,11 @@ function pickUnits(node) {
 }
 function latestInstant(arr) { let b = null; for (const f of arr) { if (!f.end) continue; const k = f.end + "|" + (f.fy || 0); if (!b || k > b.k) b = { k, v: f.val }; } return b ? b.v : null; }
 function latestAnnual(arr) {
+  // fy/fp describe the FILING, not the fact period — a 3-month Q4 fact inside
+  // a 10-K carries fp='FY'. Only a 330-400 day start->end span is annual.
   const c = [];
-  for (const f of arr) { if (!f.end) continue; let days = null; if (f.start) { days = (Date.parse(f.end) - Date.parse(f.start)) / 86400000; } const an = f.fp === "FY" || (days !== null && days >= 330 && days <= 400); c.push([an ? 1 : 0, f.end, f.fy || 0, f.val]); }
-  if (!c.length) return null; c.sort((a, b) => (b[0] - a[0]) || (a[1] < b[1] ? 1 : -1) || (b[2] - a[2])); return c[0][3];
+  for (const f of arr) { if (!f.end || !f.start) continue; const days = (Date.parse(f.end) - Date.parse(f.start)) / 86400000; const an = days >= 330 && days <= 400; c.push([an ? 1 : 0, f.end, f.fy || 0, f.val]); }
+  if (!c.length) return null; c.sort((a, b) => (b[0] - a[0]) || String(b[1]).localeCompare(String(a[1])) || (b[2] - a[2])); return c[0][3];
 }
 function getConcept(facts, def) {
   const [g, i, kind] = def; const f = facts.facts || {};
@@ -123,7 +125,7 @@ module.exports = async (req, res) => {
     res.setHeader("Cache-Control", "s-maxage=3600");
     return res.status(200).json({
       ticker, cik: cik10, name: sub.name || "", sic: sub.sicDescription || "",
-      exchanges: (sub.exchanges || []).join(", "), website: sub.website || "",
+      exchanges: [...new Set((sub.exchanges || []).filter(Boolean))].join(", "), website: sub.website || "",
       phone: sub.phone || "", reportingCurrency: cur,
       emailGuess: (function (s) { if (!s) return ""; try { var h = String(s).replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/^www\./, ""); return h.indexOf(".") > 0 ? "ir@" + h : ""; } catch (e) { return ""; } })(sub.website),
       emailNote: sub.website ? "guessed from website domain, not verified" : "no website on file",

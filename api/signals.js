@@ -1,142 +1,311 @@
-// Vercel serverless function: GET /api/signals?ticker=XYZ
-// Capital-need / IR-fit signal engine. Every flag is sourced from SEC primary
-// data (EDGAR full-text search, XBRL, the filing index) so it is auditable.
-// Returns a 0-100 IR-fit score, the matched signals with their source dates,
-// and the underlying values.
+// Vercel serverless function: GET /api/signals?ticker=XYZ[&price=1.23&cap=45000000&ipo=2024]
+// IR lead score, two-axis: NEED (visibility/coverage/liquidity gaps + trigger
+// events, 0-100) × ABILITY-TO-PAY (cash, recent raise, financing access, a
+// 0.3-1.25 multiplier). Distress markers are CAUTIONS, not fit — a company
+// that cannot fund a retainer is not a lead no matter how distressed.
+// All signals from SEC primary data + NASDAQ public endpoints; auditable.
 const SEC_H = { "User-Agent": "MarketCapScreener/1.0 (contact@example.com)", "Accept": "application/json" };
+const NH = { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/124 Safari/537.36", "Accept": "application/json", "Origin": "https://www.nasdaq.com", "Referer": "https://www.nasdaq.com/" };
 let TMAP = null;
 async function fetchT(url, opts, ms) { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms || 12000); try { return await fetch(url, Object.assign({ signal: c.signal }, opts || {})); } finally { clearTimeout(t); } }
 async function jget(url, ms) { const r = await fetchT(url, { headers: SEC_H }, ms); if (!r.ok) { const e = new Error("HTTP " + r.status); e.status = r.status; throw e; } return r.json(); }
 async function tmap() { if (TMAP) return TMAP; const d = await jget("https://www.sec.gov/files/company_tickers.json", 12000); const m = {}; for (const k in d) { const t = (d[k].ticker || "").toUpperCase(); if (t) m[t] = d[k].cik_str; } TMAP = m; return m; }
 const norm = (s) => (s || "").toUpperCase().trim().replace(/[\/.]/g, "-");
+// SEC uses dash class-share form (BF-B); api.nasdaq.com wants dots (BF.B).
+const nasdaqSym = (s) => s.replace(/-/g, ".");
 const daysAgo = (d) => (Date.now() - Date.parse(d)) / 86400000;
+const d10 = (ms) => new Date(ms).toISOString().slice(0, 10);
+const STALE_DAYS = 450;
 
-function pickUnits(node) { const u = node.units || {}; if (u.USD) return u.USD; if (u.shares) return u.shares; for (const k in u) return u[k]; return null; }
-function latestInstant(arr) { let b = null; for (const f of arr) { if (!f.end) continue; if (!b || f.end > b.end) b = { end: f.end, v: f.val }; } return b; }
-function latestAnnual(arr) { const c = []; for (const f of arr) { if (!f.end) continue; let days = f.start ? (Date.parse(f.end) - Date.parse(f.start)) / 86400000 : null; const an = f.fp === "FY" || (days !== null && days >= 330 && days <= 400); c.push([an ? 1 : 0, f.end, f.val]); } if (!c.length) return null; c.sort((a, b) => (b[0] - a[0]) || (a[1] < b[1] ? 1 : -1)); return { v: c[0][2], end: c[0][1] }; }
+function pickUnits(node) { const u = node.units || {}; if (u.USD) return [u.USD, "USD"]; if (u.shares) return [u.shares, "shares"]; for (const k in u) return [u[k], k]; return [null, null]; }
+// Latest point-in-time fact; same-end duplicates resolved by latest filed date.
+function latestInstant(arr) {
+  let b = null;
+  for (const f of arr) {
+    if (!f.end || f.val == null) continue;
+    if (!b || f.end > b.end || (f.end === b.end && (f.filed || "") > (b.filed || ""))) b = { end: f.end, v: f.val, filed: f.filed || "" };
+  }
+  return b;
+}
+// Latest annual-duration fact; falls back to annualizing the newest YTD fact.
+// (fy/fp describe the FILING, not the fact period — never trust fp==='FY'.)
+function latestAnnual(arr) {
+  const ann = [], ytd = [];
+  for (const f of arr) {
+    if (!f.end || f.val == null || !f.start) continue;
+    const days = (Date.parse(f.end) - Date.parse(f.start)) / 86400000;
+    const rec = { end: f.end, v: f.val, days, filed: f.filed || "" };
+    if (days >= 330 && days <= 400) ann.push(rec);
+    else if (days >= 80) ytd.push(rec);
+  }
+  const pick = (list) => { list.sort((a, b) => (a.end < b.end ? 1 : a.end > b.end ? -1 : a.filed < b.filed ? 1 : -1)); return list[0]; };
+  if (ann.length) { const b = pick(ann); return { v: b.v, end: b.end, annualized: false }; }
+  if (ytd.length) { const b = pick(ytd); return { v: (b.v * 365) / b.days, end: b.end, annualized: true }; }
+  return null;
+}
 function concept(facts, taxes, names, kind) {
   const f = facts.facts || {};
-  for (const tax of taxes) { const nodes = f[tax] || {}; for (const nm of names) { const node = nodes[nm]; if (!node) continue; const arr = pickUnits(node); if (!arr) continue; const r = kind === "i" ? latestInstant(arr) : latestAnnual(arr); if (r && r.v != null) return r; } }
+  for (const tax of taxes) { const nodes = f[tax] || {}; for (const nm of names) { const node = nodes[nm]; if (!node) continue; const [arr, unit] = pickUnits(node); if (!arr) continue; const r = kind === "i" ? latestInstant(arr) : latestAnnual(arr); if (r && r.v != null) { r.unit = unit; return r; } } }
   return null;
 }
 function sharesSeries(facts) {
   const f = facts.facts || {};
   for (const [tax, nm] of [["dei", "EntityCommonStockSharesOutstanding"], ["us-gaap", "CommonStockSharesOutstanding"], ["us-gaap", "CommonStockSharesIssued"]]) {
     const node = (f[tax] || {})[nm]; if (!node) continue; const arr = (node.units || {}).shares; if (!arr) continue;
-    const pts = arr.filter((x) => x.end && x.val != null).map((x) => ({ end: x.end, val: x.val }));
+    const byEnd = {};
+    for (const x of arr) { if (!x.end || x.val == null) continue; const cur = byEnd[x.end]; if (!cur || (x.filed || "") > (cur.filed || "")) byEnd[x.end] = { end: x.end, val: x.val, filed: x.filed || "" }; }
+    const pts = Object.values(byEnd);
     pts.sort((a, b) => (a.end < b.end ? -1 : 1));
     if (pts.length) return pts;
   }
   return [];
 }
-// EDGAR full-text search, scoped to one company + form types.
-async function fts(cik10, phrase, forms) {
-  try {
-    const url = "https://efts.sec.gov/LATEST/search-index?q=" + encodeURIComponent('"' + phrase + '"') + "&forms=" + encodeURIComponent(forms) + "&ciks=" + cik10;
-    const r = await fetchT(url, { headers: SEC_H }, 9000); if (!r.ok) return { hit: false };
-    const j = await r.json(); const hits = ((j.hits || {}).hits) || [];
-    if (!hits.length) return { hit: false, total: 0 };
-    let best = ""; for (const h of hits) { const d = (h._source || {}).file_date || ""; if (d > best) best = d; }
-    return { hit: true, total: (((j.hits || {}).total) || {}).value || hits.length, date: best };
-  } catch (e) { return { hit: false }; }
+// EDGAR full-text search, date-windowed (results guaranteed in-window), with
+// retry — efts.sec.gov throws intermittent 5xx; a silent miss would corrupt
+// the score, so failures are surfaced via {error:true}.
+async function fts(cik10, q, forms, sinceDays) {
+  const url = "https://efts.sec.gov/LATEST/search-index?q=" + encodeURIComponent(q) +
+    "&forms=" + encodeURIComponent(forms) + "&ciks=" + cik10 +
+    "&startdt=" + d10(Date.now() - sinceDays * 86400000) + "&enddt=" + d10(Date.now());
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const r = await fetchT(url, { headers: SEC_H }, 9000);
+      if (r.ok) {
+        const j = await r.json();
+        // FTS sometimes answers HTTP 200 with an error body — verify shape.
+        if (j && j.hits && Array.isArray(j.hits.hits)) {
+          const hits = j.hits.hits;
+          let best = ""; for (const h of hits) { const d = (h._source || {}).file_date || ""; if (d > best) best = d; }
+          return { hit: hits.length > 0, total: ((j.hits.total) || {}).value || hits.length, date: best };
+        }
+      } else if (r.status < 500 && r.status !== 429) return { hit: false, total: 0 };
+    } catch (e) { /* retry */ }
+    await new Promise((s) => setTimeout(s, 500 * (attempt + 1)));
+  }
+  return { hit: false, error: true };
 }
 function scanFilings(sub) {
   const rec = ((sub.filings || {}).recent) || {};
   const forms = rec.form || [], dates = rec.filingDate || [], items = rec.items || [];
-  const out = { raiseCount: 0, raiseLast: "", deficiency: "", auditorChange: "", restatement: "", officerChange: 0, charter503: "", lateFilings: 0 };
+  const out = {
+    regCount18: 0, regLast: "", takedownMonths: new Set(), takedownLast: "",
+    raiseClosed270: "", deficiency: "", auditorChange: "", restatement: "",
+    officerChange: 0, officerChangeLast: "", charter503: "", lateFilings: 0, lateLast: "",
+    bankruptcy: "", dereg: "", split503: "",
+  };
   for (let i = 0; i < forms.length; i++) {
     const u = (forms[i] || "").toUpperCase(), d = dates[i] || "", it = items[i] || "";
-    if (!d || daysAgo(d) > 760) continue;
-    if (/^(S-1|S-3|F-1|F-3|424B)/.test(u)) { out.raiseCount++; if (!out.raiseLast) out.raiseLast = d; }
-    if (u === "8-K") {
+    if (!d) continue;
+    const age = daysAgo(d);
+    if (age > 1100) continue;
+    if (/^(S-1|S-3|F-1|F-3)$/.test(u) && age <= 550) { out.regCount18++; if (!out.regLast) out.regLast = d; }
+    if (/^424B\d/.test(u) && age <= 370) { out.takedownMonths.add(d.slice(0, 7)); if (!out.takedownLast) out.takedownLast = d; if (age <= 270 && !out.raiseClosed270) out.raiseClosed270 = d; }
+    if (u === "8-K" && age <= 760) {
       if (it.includes("3.01") && !out.deficiency) out.deficiency = d;
       if (it.includes("4.01") && !out.auditorChange) out.auditorChange = d;
       if (it.includes("4.02") && !out.restatement) out.restatement = d;
       if (it.includes("5.03") && !out.charter503) out.charter503 = d;
-      if (it.includes("5.02")) out.officerChange++;
+      if (it.includes("5.02")) { out.officerChange++; if (!out.officerChangeLast) out.officerChangeLast = d; }
+      if (it.includes("3.02") && age <= 270 && !out.raiseClosed270) out.raiseClosed270 = d;
+      if (it.includes("1.03") && !out.bankruptcy) out.bankruptcy = d;
     }
-    if (/^NT /.test(u)) out.lateFilings++;
+    if (/^NT /.test(u) && age <= 760) { out.lateFilings++; if (!out.lateLast) out.lateLast = d; }
+    if (/^(25|25-NSE|15-12B|15-12G)$/.test(u) && age <= 400 && !out.dereg) out.dereg = d;
   }
   return out;
 }
+// Live shelf: any S-3/F-3 (incl. /A) within ~3 years.
+function hasShelf(sub) {
+  const rec = ((sub.filings || {}).recent) || {};
+  const forms = rec.form || [], dates = rec.filingDate || [];
+  for (let i = 0; i < forms.length; i++) {
+    const u = (forms[i] || "").toUpperCase();
+    if ((u === "S-3" || u === "F-3" || u === "S-3/A" || u === "F-3/A") && dates[i] && daysAgo(dates[i]) <= 1100) return dates[i];
+  }
+  return "";
+}
+// Oldest filing date on record — proxy for how long the company has been an
+// SEC registrant (newly public = prime IR lead).
+function firstFilingDate(sub) {
+  const files = ((sub.filings || {}).files) || [];
+  let oldest = "";
+  for (const f of files) { const d = f.filingFrom || ""; if (d && (!oldest || d < oldest)) oldest = d; }
+  if (!oldest) { const dates = (((sub.filings || {}).recent) || {}).filingDate || []; for (const d of dates) if (d && (!oldest || d < oldest)) oldest = d; }
+  return oldest;
+}
+async function nasdaqJson(url) {
+  try { const r = await fetchT(url, { headers: NH }, 7000); if (!r.ok) return null; return await r.json(); } catch (e) { return null; }
+}
+const numf = (s) => { const v = parseFloat(String(s == null ? "" : s).replace(/[^0-9.\-]/g, "")); return isNaN(v) ? null : v; };
 
 module.exports = async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
-  const ticker = norm((req.query || {}).ticker);
+  const q = req.query || {};
+  const ticker = norm(q.ticker);
   if (!ticker) return res.status(400).json({ error: "pass ?ticker=SYMBOL" });
+  const hintPrice = numf(q.price), hintCap = numf(q.cap), hintIpoYear = parseInt(q.ipo, 10) || null;
   try {
     const cik = (await tmap())[ticker];
     if (!cik) return res.status(404).json({ error: "ticker not found: " + ticker });
     const cik10 = String(cik).padStart(10, "0");
-    const [sub, facts, gc, toxic] = await Promise.all([
-      jget("https://data.sec.gov/submissions/CIK" + cik10 + ".json", 9000),
+    const [sub, facts, gc, toxic, anR, instR, sumR, infoR] = await Promise.all([
+      jget("https://data.sec.gov/submissions/CIK" + cik10 + ".json", 9000).catch((e) => { throw e; }),
       jget("https://data.sec.gov/api/xbrl/companyfacts/CIK" + cik10 + ".json", 15000).catch(() => ({})),
-      fts(cik10, "going concern", "10-K,10-Q,20-F"),
-      fts(cik10, "variable conversion price", "8-K,10-K,10-Q"),
+      fts(cik10, '"substantial doubt" "going concern"', "10-K,10-Q,20-F", 520),
+      fts(cik10, '"variable conversion price"', "8-K,10-K,10-Q", 760),
+      nasdaqJson("https://api.nasdaq.com/api/analyst/" + nasdaqSym(ticker) + "/ratings"),
+      nasdaqJson("https://api.nasdaq.com/api/company/" + nasdaqSym(ticker) + "/institutional-holdings?limit=1&type=TOTAL"),
+      nasdaqJson("https://api.nasdaq.com/api/quote/" + nasdaqSym(ticker) + "/summary?assetclass=stocks"),
+      hintPrice ? Promise.resolve(null) : nasdaqJson("https://api.nasdaq.com/api/quote/" + nasdaqSym(ticker) + "/info?assetclass=stocks"),
     ]);
+    const partial = !!(gc.error || toxic.error);
+    const dataGaps = [];
+    if (gc.error) dataGaps.push("going-concern check failed (EDGAR search unavailable)");
+    if (toxic.error) dataGaps.push("toxic-financing check failed (EDGAR search unavailable)");
 
-    // Dilution from shares-outstanding series (reverse-split aware).
+    // ---- Shares: split-aware dilution ----
     const ser = sharesSeries(facts);
     let dilutionYoY = null, reverseSplit = false, sharesLatest = null;
     if (ser.length >= 2) {
       const last = ser[ser.length - 1]; sharesLatest = last.val;
-      const cut = Date.parse(last.end) - 300 * 86400000;
-      let prior = null; for (let i = ser.length - 2; i >= 0; i--) { if (Date.parse(ser[i].end) <= cut) { prior = ser[i]; break; } }
-      if (!prior) prior = ser[0];
-      if (prior && prior.val > 0) {
-        const pct = (last.val - prior.val) / prior.val * 100;
-        if (pct < -40) reverseSplit = true; else dilutionYoY = +pct.toFixed(1);
+      let splitIdx = 0;
+      for (let i = 1; i < ser.length; i++) {
+        const ratio = ser[i - 1].val > 0 ? ser[i].val / ser[i - 1].val : 1;
+        if (ratio < 0.6 && ratio > 0) { splitIdx = i; if (daysAgo(ser[i].end) <= 400) reverseSplit = true; }
+      }
+      const seg = ser.slice(splitIdx);
+      if (seg.length >= 2) {
+        const segLast = seg[seg.length - 1];
+        const cut = Date.parse(segLast.end) - 300 * 86400000;
+        let prior = null; for (let i = seg.length - 2; i >= 0; i--) { if (Date.parse(seg[i].end) <= cut) { prior = seg[i]; break; } }
+        if (!prior && Date.parse(seg[0].end) < Date.parse(segLast.end) - 150 * 86400000) prior = seg[0];
+        if (prior && prior.val > 0) dilutionYoY = +(((segLast.val - prior.val) / prior.val) * 100).toFixed(1);
       }
     }
-    // Runway + pre-revenue.
-    const cash = concept(facts, ["us-gaap", "ifrs-full"], ["CashAndCashEquivalentsAtCarryingValue", "CashAndCashEquivalents", "Cash"], "i");
-    const ocf = concept(facts, ["us-gaap", "ifrs-full"], ["NetCashProvidedByUsedInOperatingActivities", "CashFlowsFromUsedInOperatingActivities"], "d");
-    const rev = concept(facts, ["us-gaap", "ifrs-full"], ["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "Revenue"], "d");
+
+    // ---- Financials: runway with staleness guard ----
+    const cashF = concept(facts, ["us-gaap", "ifrs-full"], ["CashAndCashEquivalentsAtCarryingValue", "CashAndCashEquivalents", "Cash"], "i");
+    const ocfF = concept(facts, ["us-gaap", "ifrs-full"], ["NetCashProvidedByUsedInOperatingActivities", "CashFlowsFromUsedInOperatingActivities"], "d");
+    const revF = concept(facts, ["us-gaap", "ifrs-full"], ["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "Revenue", "InterestAndDividendIncomeOperating", "PremiumsEarnedNet", "RealEstateRevenueNet"], "d");
+    const staleFinancials = !!(cashF && daysAgo(cashF.end) > STALE_DAYS);
+    const cash = cashF && !staleFinancials ? cashF.v : null;
+    const cashUnit = cashF ? cashF.unit : null;
+    if (!facts.facts) dataGaps.push("SEC financials unavailable (companyfacts fetch failed)");
+    const ocf = ocfF && daysAgo(ocfF.end) <= STALE_DAYS ? ocfF.v : null;
     let runway = null;
-    if (cash && ocf && ocf.v < 0) runway = +(cash.v / (Math.abs(ocf.v) / 12)).toFixed(1);
-    const preRevenue = !rev || rev.v == null || rev.v < 1000000;
+    if (cash != null && ocf != null && ocf < 0) runway = +((cash / (Math.abs(ocf) / 12))).toFixed(1);
+    const sic = parseInt(sub.sic, 10) || 0;
+    const financialSector = sic >= 6000 && sic <= 6799;
+    const preRevenue = !financialSector && (!revF || revF.v == null || revF.v < 1000000);
 
+    // ---- Filing events ----
     const fl = scanFilings(sub);
-    const goingConcern = gc.hit && gc.date && daysAgo(gc.date) <= 520;
-    const toxicFinancing = toxic.hit && toxic.date && daysAgo(toxic.date) <= 760;
+    const shelf = hasShelf(sub);
+    const goingConcern = !gc.error && gc.hit ? gc.date : null;
+    const toxicFin = !toxic.error && toxic.hit ? toxic.date : null;
 
-    // ---- Composite IR-fit score (0-100) ----
-    let score = 0; const matched = [];
-    const add = (pts, label) => { score += pts; matched.push(label); };
-    if (goingConcern) add(28, "Going-concern flag (" + gc.date + ")");
-    if (runway != null && runway < 6) add(18, "Runway < 6 mo (" + runway + ")");
-    else if (runway != null && runway < 12) add(10, "Runway < 12 mo (" + runway + ")");
-    else if (runway != null && runway < 24) add(4, "Runway < 24 mo (" + runway + ")");
-    if (fl.raiseCount >= 4) add(14, "Frequent raiser (" + fl.raiseCount + " S-1/S-3/424B in 24mo)");
-    else if (fl.raiseCount >= 2) add(8, "Active raiser (" + fl.raiseCount + " offerings in 24mo)");
-    else if (fl.raiseCount === 1) add(3, "Recent offering filing");
-    if (dilutionYoY != null && dilutionYoY >= 100) add(14, "Dilution ≥100% YoY (" + dilutionYoY + "%)");
-    else if (dilutionYoY != null && dilutionYoY >= 50) add(9, "Dilution 50-100% YoY (" + dilutionYoY + "%)");
-    else if (dilutionYoY != null && dilutionYoY >= 20) add(4, "Dilution 20-50% YoY (" + dilutionYoY + "%)");
-    if (fl.deficiency) add(10, "Listing deficiency 8-K 3.01 (" + fl.deficiency + ")");
-    if (reverseSplit) add(6, "Reverse split (share count dropped)");
-    if (toxicFinancing) add(8, "Variable-conversion financing language (" + toxic.date + ")");
-    if (fl.restatement) add(6, "Restatement 8-K 4.02 (" + fl.restatement + ")");
-    if (fl.auditorChange) add(4, "Auditor change 8-K 4.01 (" + fl.auditorChange + ")");
-    if (fl.lateFilings >= 1) add(4, "Late filing NT (" + fl.lateFilings + "x in 24mo)");
-    if (preRevenue) add(3, "Pre-revenue / minimal revenue");
-    if (score > 100) score = 100;
-    const tier = score >= 55 ? "Hot" : score >= 35 ? "Warm" : score >= 18 ? "Watch" : "Low";
+    // ---- Newly public ----
+    const firstFiled = firstFilingDate(sub);
+    let publicDays = firstFiled ? daysAgo(firstFiled) : null;
+    if (hintIpoYear) { const ipoDays = daysAgo(hintIpoYear + "-06-30"); if (publicDays == null || ipoDays < publicDays) publicDays = ipoDays; }
 
-    res.setHeader("Cache-Control", "s-maxage=3600");
+    // ---- Market context (NASDAQ, best-effort) ----
+    let analysts = null;
+    if (anR && anR.data) { const bn = anR.data.brokerNames; if (Array.isArray(bn) && bn.length) analysts = bn.length; else { const m = String(anR.data.ratingsSummary || "").match(/based on (\d+) analyst/i); analysts = m ? +m[1] : 0; } }
+    // data:null means EITHER "no coverage" or "symbol unknown to NASDAQ" —
+    // only trust it as zero when the summary endpoint proves the symbol exists.
+    else if (anR && sumR && sumR.data) analysts = 0;
+    let instPct = null;
+    if (instR && instR.data && instR.data.ownershipSummary) instPct = numf((instR.data.ownershipSummary.SharesOutstandingPCT || {}).value);
+    let avgVol = null, price = hintPrice;
+    const sd = (sumR && sumR.data && sumR.data.summaryData) || {};
+    for (const k in sd) { const label = String((sd[k] || {}).label || k).toLowerCase(); if (label.includes("average volume")) avgVol = numf((sd[k] || {}).value); if (price == null && (label.includes("previous close") || label.includes("last sale"))) price = numf((sd[k] || {}).value); }
+    if (price == null && infoR && infoR.data && infoR.data.primaryData) price = numf(infoR.data.primaryData.lastSalePrice);
+    const advDollars = avgVol != null && price != null ? Math.round(avgVol * price) : null;
+    if (analysts == null) dataGaps.push("analyst coverage unavailable");
+    if (instPct == null) dataGaps.push("institutional ownership unavailable");
+    if (advDollars == null) dataGaps.push("dollar-volume unavailable");
+
+    // ---- NEED (0-100) ----
+    let need = 0; const matched = [];
+    const N = (pts, label) => { need += pts; matched.push(label + " (+" + pts + ")"); };
+    if (analysts === 0) N(16, "Zero sell-side coverage");
+    else if (analysts != null && analysts <= 2) N(9, "Thin coverage (" + analysts + " analysts)");
+    if (instPct != null && instPct < 10) N(12, "Institutional ownership <10% (" + instPct + "%)");
+    else if (instPct != null && instPct < 25) N(7, "Institutional ownership <25% (" + instPct + "%)");
+    if (advDollars != null && advDollars < 250000) N(12, "Dollar volume <$250K/day ($" + Math.round(advDollars / 1000) + "K)");
+    else if (advDollars != null && advDollars < 1000000) N(6, "Dollar volume <$1M/day");
+    if (publicDays != null && publicDays <= 540) N(14, "Newly public (~" + Math.round(publicDays / 30) + " mo)");
+    else if (publicDays != null && publicDays <= 1100) N(7, "Public <3 years");
+    if (fl.deficiency) N(12, "Listing deficiency 8-K 3.01 (" + fl.deficiency + ")");
+    if (fl.officerChangeLast && daysAgo(fl.officerChangeLast) <= 180) N(10, "Officer/board change <6mo (" + fl.officerChangeLast + ")");
+    else if (fl.officerChangeLast && daysAgo(fl.officerChangeLast) <= 365) N(5, "Officer/board change <12mo");
+    if (fl.regCount18 >= 1) N(8, "Live registration S-1/S-3 (" + (fl.regLast || "") + ")");
+    if (fl.takedownMonths.size >= 3) N(4, "Serial ATM/424B takedowns (" + fl.takedownMonths.size + " months)");
+    if (fl.lateFilings >= 1) N(5, "Late filing NT (" + fl.lateFilings + "x)");
+    if (fl.auditorChange) N(3, "Auditor change 8-K 4.01");
+    if (fl.restatement) N(3, "Restatement 8-K 4.02");
+    if (reverseSplit) N(4, "Reverse split — uplist/compliance prep");
+    if (fl.officerChange >= 4) N(3, "Leadership churn (" + fl.officerChange + " changes/24mo)");
+    if (goingConcern && shelf) N(4, "Going concern + live shelf — must build demand");
+    if (need > 100) need = 100;
+
+    // ---- ABILITY (0.3-1.25 multiplier) ----
+    let ability; const abilityNotes = [];
+    if (cash == null) { ability = 0.9; abilityNotes.push("cash unknown"); }
+    // Non-USD reporters: runway (same-currency ratio) stays valid, but the
+    // USD dollar thresholds below would misread CNY/JPY/ILS balances.
+    else if (cashUnit && cashUnit !== "USD") { ability = 0.9; abilityNotes.push("non-USD reporter (" + cashUnit + " " + (cash / 1e6).toFixed(1) + "M cash — unconverted)"); }
+    else if (cash >= 20e6) { ability = 1.1; abilityNotes.push("cash $" + (cash / 1e6).toFixed(0) + "M"); }
+    else if (cash >= 5e6) { ability = 1.0; abilityNotes.push("cash $" + (cash / 1e6).toFixed(1) + "M"); }
+    else if (cash >= 2e6) { ability = 0.8; abilityNotes.push("cash only $" + (cash / 1e6).toFixed(1) + "M"); }
+    else { ability = 0.5; abilityNotes.push("cash <$2M"); }
+    if (fl.raiseClosed270) { ability += 0.15; abilityNotes.push("raise closed " + fl.raiseClosed270 + " — money in the bank"); }
+    if (shelf) { ability += 0.05; abilityNotes.push("live shelf (" + shelf + ")"); }
+    if (runway != null && runway < 6 && !fl.raiseClosed270 && !shelf) { ability *= 0.55; abilityNotes.push("runway <6mo with no financing path"); }
+    if (goingConcern && !fl.raiseClosed270 && !shelf) { ability *= 0.7; abilityNotes.push("going concern with no financing path"); }
+    ability = Math.max(0.3, Math.min(1.25, +ability.toFixed(2)));
+
+    // ---- CAUTIONS (flags, not fit) ----
+    const cautions = [];
+    if (goingConcern) cautions.push("Going-concern doubt (" + goingConcern + ")");
+    if (toxicFin) cautions.push("Variable-conversion (toxic) financing language (" + toxicFin + ")");
+    if (dilutionYoY != null && dilutionYoY >= 100) cautions.push("Dilution ≥100% YoY (" + dilutionYoY + "%)");
+    if (runway != null && runway < 6) cautions.push("Runway <6mo (" + runway + ")");
+    if (fl.lateFilings >= 2) cautions.push("Serial late filer (" + fl.lateFilings + " NTs)");
+    if (price != null && price < 1) cautions.push("Sub-$1 stock ($" + price + ")");
+    if (staleFinancials) cautions.push("Financials stale >15mo — delinquent or dark");
+    if (preRevenue && (cash == null || cash < 2e6)) cautions.push("Pre-revenue with minimal cash — shell risk");
+
+    // ---- Hard disqualifiers ----
+    let score, tier;
+    if (fl.bankruptcy) { score = 0; tier = "Avoid"; cautions.unshift("Bankruptcy 8-K 1.03 (" + fl.bankruptcy + ")"); }
+    else if (fl.dereg) { score = 0; tier = "Avoid"; cautions.unshift("Deregistration/delisting Form 25/15 (" + fl.dereg + ")"); }
+    else {
+      score = Math.min(100, Math.round(need * ability));
+      tier = score >= 60 ? "Hot" : score >= 40 ? "Warm" : score >= 22 ? "Watch" : "Low";
+    }
+
+    res.setHeader("Cache-Control", partial ? "no-store" : "s-maxage=3600, stale-while-revalidate=21600");
     return res.status(200).json({
-      ticker, cik: cik10, score, tier, matched,
+      ticker, cik: cik10, score, tier, need, ability, abilityNotes, matched, cautions,
+      partial, dataGaps,
       signals: {
-        goingConcern: goingConcern ? gc.date : null,
-        runwayMonths: runway, preRevenue,
-        raiseCount24mo: fl.raiseCount, raiseLast: fl.raiseLast || null,
+        analysts, institutionalPct: instPct, advDollars, avgVolume: avgVol, price,
+        publicSinceDays: publicDays != null ? Math.round(publicDays) : null, firstFiled: firstFiled || null,
+        goingConcern, toxicFinancing: toxicFin,
+        runwayMonths: runway, cash, preRevenue, staleFinancials,
+        registrations18mo: fl.regCount18, lastRegistration: fl.regLast || null,
+        takedownMonths12mo: fl.takedownMonths.size, raiseClosed270d: fl.raiseClosed270 || null,
+        shelfS3: shelf || null,
         dilutionYoYpct: dilutionYoY, reverseSplit, sharesOutstanding: sharesLatest,
         deficiency8K301: fl.deficiency || null, restatement8K402: fl.restatement || null,
-        auditorChange8K401: fl.auditorChange || null, charterAmend8K503: fl.charter503 || null,
-        officerChanges24mo: fl.officerChange, lateFilings24mo: fl.lateFilings,
-        toxicFinancing: toxicFinancing ? toxic.date : null,
+        auditorChange8K401: fl.auditorChange || null,
+        officerChanges24mo: fl.officerChange, lastOfficerChange: fl.officerChangeLast || null,
+        lateFilings24mo: fl.lateFilings, bankruptcy8K103: fl.bankruptcy || null,
+        deregistration: fl.dereg || null,
       },
-      sources: { fullTextSearch: "https://efts.sec.gov/LATEST/search-index", filings: "https://data.sec.gov/submissions/CIK" + cik10 + ".json", xbrl: "https://data.sec.gov/api/xbrl/companyfacts/CIK" + cik10 + ".json" },
+      sources: { fullTextSearch: "https://efts.sec.gov/LATEST/search-index", filings: "https://data.sec.gov/submissions/CIK" + cik10 + ".json", xbrl: "https://data.sec.gov/api/xbrl/companyfacts/CIK" + cik10 + ".json", market: "api.nasdaq.com analyst/institutional/summary" },
     });
   } catch (e) { return res.status(502).json({ error: "signals failed", detail: String((e && e.message) || e) }); }
 };

@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>IR Lead Feed</title>
+<style>
+  :root{--card:#fff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--accent:#2563eb;--chip:#f1f5f9;--bg:#f8fafc}
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--ink);background:var(--bg)}
+  header{background:linear-gradient(120deg,#0f172a,#1e3a8a);color:#fff;padding:22px 20px}
+  .wrap{max-width:100%;margin:0 auto;padding:0 24px}
+  h1{margin:0 0 2px;font-size:20px}header p{margin:0;color:#cbd5e1;font-size:13px}
+  nav{background:#0b1220;padding:0 20px}nav .wrap{display:flex;gap:4px}
+  nav a{color:#cbd5e1;text-decoration:none;padding:11px 14px;font-size:13.5px;font-weight:600;border-bottom:3px solid transparent}
+  nav a:hover{color:#fff}nav a.active{color:#fff;border-bottom-color:#3b82f6}
+  .themebtn{margin-left:auto;background:transparent;border:1px solid #334155;color:#cbd5e1;border-radius:8px;padding:5px 12px;font-size:12.5px;font-weight:600;cursor:pointer;align-self:center}
+  .themebtn:hover{color:#fff}
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:16px auto;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+  .controls{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+  .field{display:flex;flex-direction:column;gap:4px}
+  .field>label{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
+  input[type=number],select{padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:14px;min-width:90px;background:#fff;color:var(--ink)}
+  button{cursor:pointer;border:0;border-radius:8px;padding:9px 16px;font-size:14px;font-weight:600}
+  .primary{background:var(--accent);color:#fff}.primary:disabled{opacity:.6;cursor:wait}
+  .ghost{background:var(--chip);color:var(--ink)}
+  .status{margin:10px 0 0;color:var(--muted);font-size:13px;min-height:18px}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+  .chip{background:var(--chip);border:1px solid var(--line);border-radius:999px;padding:4px 11px;font-size:12px;color:#334155;cursor:pointer;user-select:none}
+  .chip.on{background:#1e3a8a;color:#fff;border-color:#1e3a8a}
+  .chip .n{opacity:.7;margin-left:4px}
+  .tablewrap{max-height:64vh;overflow:auto;border:1px solid var(--line);border-radius:10px;margin-top:10px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line);white-space:nowrap;vertical-align:top}
+  th{position:sticky;top:0;background:var(--bg);font-size:11.5px;text-transform:uppercase;letter-spacing:.03em;color:var(--muted);z-index:1}
+  td.why{white-space:normal;min-width:230px;max-width:380px;color:#475569;font-size:12.5px}
+  tbody tr:hover{background:#f8fafc}
+  a{color:var(--accent);text-decoration:none}
+  .err{color:#b91c1c}
+  .tag{display:inline-block;border-radius:6px;padding:1.5px 7px;font-size:11px;font-weight:700;color:#fff}
+  .new{background:#dc2626;border-radius:6px;color:#fff;font-size:10px;padding:1px 5px;margin-left:6px;vertical-align:middle}
+  select.st{padding:3px 5px;font-size:12px;min-width:0}
+  textarea{width:100%;min-height:56px;border:1px solid var(--line);border-radius:8px;padding:8px;font:12.5px/1.4 ui-monospace,Menlo,monospace;background:#fff;color:var(--ink)}
+  .note{font-size:12px;color:var(--muted);margin-top:8px}
+  h2{font-size:15px;margin:0 0 8px}
+  summary{cursor:pointer;font-weight:600;font-size:13.5px;color:#475569}
+  body.dark{--card:#0f172a;--ink:#e5e7eb;--muted:#94a3b8;--line:#1e293b;--chip:#1e293b;--bg:#0b1220}
+  body.dark tbody tr:hover{background:#111c33}
+  body.dark input,body.dark select,body.dark textarea{background:#0b1220;color:#e5e7eb;border-color:#1e293b}
+  @media(max-width:640px){.wrap{padding:0 12px}header{padding:16px 14px}h1{font-size:18px}nav{padding:0 8px}nav a{padding:10px 8px;font-size:12px}table{font-size:12px}th,td{padding:5px 6px}}
+</style>
+</head>
+<body>
+<header><div class="wrap"><h1>IR Lead Feed</h1><p>Every company that fired an IR-buying trigger — SEC filings, deficiency notices, fresh IPOs. Ranked reasons to call, this week.</p></div></header>
+<nav><div class="wrap">
+  <a href="/">NASDAQ Screener</a>
+  <a href="/leads.html" class="active">Lead Feed</a>
+  <a href="/report.html">Company Report</a>
+  <button id="theme" class="themebtn">☾ Dark</button>
+</div></nav>
+<div class="wrap">
+
+  <div class="panel">
+    <div class="controls">
+      <div class="field"><label for="days">Window</label>
+        <select id="days"><option value="7">Last 7 days</option><option value="14">Last 14 days</option><option value="3">Last 3 days</option></select>
+      </div>
+      <div class="field"><label for="min">Cap min ($M)</label><input id="min" type="number" value="10" min="0" /></div>
+      <div class="field"><label for="max">Cap max ($M)</label><input id="max" type="number" value="500" min="0" /></div>
+      <div class="field"><label for="scope">Show</label>
+        <select id="scope"><option value="band">Only in cap band</option><option value="all">All triggers (incl. unmatched)</option></select>
+      </div>
+      <button id="run" class="primary">Load triggers</button>
+      <button id="dl" class="ghost">Export call list CSV</button>
+    </div>
+    <div id="status" class="status">Click “Load triggers” — pulls the EDGAR trigger feed, NASDAQ deficiency list and IPO calendar, and joins market caps.</div>
+    <div id="buckets" class="chips"></div>
+  </div>
+
+  <div class="panel" id="feedPanel" style="display:none">
+    <h2>Trigger events <span id="feedMeta" class="note" style="display:inline"></span></h2>
+    <div class="tablewrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
+    <div class="note">Status and notes persist in this browser (localStorage). “NEW” = not seen on your last visit. Companies without market cap didn’t match the NASDAQ screener universe — often pre-IPO S-1 filers (earliest leads) or OTC names.</div>
+  </div>
+
+  <div class="panel" id="defPanel" style="display:none">
+    <h2>Live listing deficiencies <span class="note" style="display:inline">— NASDAQ noncompliant list; every row has a 180-day clock and board-visible urgency</span></h2>
+    <div class="tablewrap" style="max-height:40vh"><table id="defTbl"><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="panel" id="ipoPanel" style="display:none">
+    <h2>IPO pipeline <span class="note" style="display:inline">— priced = must stand up IR now · filed = pitch 6-12 months early</span></h2>
+    <div class="tablewrap" style="max-height:40vh"><table id="ipoTbl"><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="panel">
+    <details>
+      <summary>Suppression list (existing clients, burned leads — hidden from feed &amp; export)</summary>
+      <textarea id="suppress" placeholder="Tickers separated by spaces/commas/newlines, e.g. ABCD, EFGH"></textarea>
+      <div class="note">Saved locally. Applied before display and before CSV export.</div>
+    </details>
+  </div>
+
+  <div class="note" style="margin:0 0 24px">All data from public SEC filings and public exchange data. Issuer-facing business development only — not investment advice, not investor-facing content.</div>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+const LS={get(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v==null?d:v;}catch(e){return d;}},set(k,v){localStorage.setItem(k,JSON.stringify(v));}};
+let FEED=[], CAPMAP={}, ACTIVE=new Set(), DEF=[], IPO=[], SEEN_PREV={};
+const STATUSES=["","New","Contacted","Meeting","Proposal","Won","Lost","Bad timing"];
+const BUCKET_META={
+  raised:["Raised money","#166534"], registering:["Registering (S-1/F-1)","#1d4ed8"], shelf:["New shelf","#0e7490"],
+  deficiency:["Listing deficiency","#b91c1c"], officer:["Officer change","#7c3aed"], auditor:["Auditor change","#a16207"],
+  restatement:["Restatement","#a16207"], late:["Late filer","#c2410c"], uplist:["Exchange listing (8-A)","#15803d"],
+  spinoff:["Spin-off","#0f766e"], activist:["Activist 13D","#be185d"], split:["Charter/split","#64748b"], distress:["Bankruptcy","#374151"]
+};
+const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const fmtCap=v=>v==null?'—':(v>=1e9?('$'+(v/1e9).toFixed(2)+'B'):('$'+(v/1e6).toFixed(1)+'M'));
+function pipeline(){return LS.get('pipeline',{});}
+function setPipe(t,patch){const p=pipeline();p[t]=Object.assign(p[t]||{},patch);LS.set('pipeline',p);}
+function suppressed(){return new Set(($('#suppress').value||'').toUpperCase().split(/[\s,;]+/).filter(Boolean));}
+
+async function jget(u){const r=await fetch(u);const j=await r.json();if(!r.ok)throw new Error(j.detail||j.error||('HTTP '+r.status));return j;}
+
+async function run(){
+  const days=$('#days').value, min=$('#min').value||'10', max=$('#max').value||'500';
+  $('#run').disabled=true; $('#status').textContent='Pulling EDGAR trigger feed, deficiency list, IPO calendar and screener universe…';
+  try{
+    const [feed,scr,def,ipo]=await Promise.all([
+      jget('/api/feed?days='+days),
+      jget('/api/screener?min='+min+'&max='+max).catch(()=>({rows:[],failed:true})),
+      jget('/api/deficient').catch(()=>null),
+      jget('/api/ipos?months=2').catch(()=>null),
+    ]);
+    CAPMAP={}; for(const r of (scr.rows||[])) CAPMAP[r.Symbol]={cap:r.MarketCap,sector:r.Sector,industry:r.Industry,exch:r.Exchange};
+    // If the cap universe failed to load, "only in cap band" would silently
+    // hide every event — fall back to showing everything and say so.
+    if(scr.failed&&$('#scope').value==='band'){$('#scope').value='all';}
+    FEED=(feed.events||[]);
+    DEF=(def&&def.deficient)||[]; IPO=ipo||null;
+    SEEN_PREV=LS.get('seenEvents',{});
+    const seenNow={}; for(const e of FEED) seenNow[e.bucket+'|'+e.cik+'|'+e.date]=1;
+    LS.set('seenEvents',seenNow);
+    ACTIVE=new Set(Object.keys(BUCKET_META));
+    $('#status').textContent='Loaded '+FEED.length+' trigger events ('+feed.startdt+' → '+feed.enddt+')'+(feed.truncated?' — high-volume week, some filings truncated':'')+(feed.partial?' — EDGAR was flaky, partial feed':'')+(scr.failed?' — NASDAQ screener unreachable: market caps unavailable, showing all triggers':'');
+    $('#feedMeta').textContent='· '+feed.startdt+' → '+feed.enddt;
+    renderBuckets(); render(); renderDef(); renderIpos();
+    $('#feedPanel').style.display='block';
+    $('#defPanel').style.display=DEF.length?'block':'none';
+    $('#ipoPanel').style.display=IPO?'block':'none';
+  }catch(e){ $('#status').innerHTML='<span class="err">'+esc(e.message||e)+'</span>'; }
+  finally{ $('#run').disabled=false; }
+}
+function inScope(e,sup){
+  if(e.ticker&&sup.has(e.ticker))return false;
+  if($('#scope').value==='band'){ if(!e.ticker||!CAPMAP[e.ticker])return e.bucket==='registering'; }
+  return true;
+}
+function renderBuckets(){
+  const counts={}; const sup=suppressed();
+  for(const e of FEED){ if(!inScope(e,sup))continue; counts[e.bucket]=(counts[e.bucket]||0)+1; }
+  $('#buckets').innerHTML=Object.entries(BUCKET_META).filter(([k])=>counts[k]).map(([k,[label]])=>
+    '<span class="chip '+(ACTIVE.has(k)?'on':'')+'" data-b="'+k+'">'+esc(label)+'<span class="n">'+counts[k]+'</span></span>').join('');
+  $('#buckets').querySelectorAll('.chip').forEach(c=>c.onclick=()=>{const b=c.dataset.b; if(ACTIVE.has(b))ACTIVE.delete(b);else ACTIVE.add(b); renderBuckets(); render();});
+}
+function render(){
+  const sup=suppressed(); const pipe=pipeline();
+  const rows=FEED.filter(e=>ACTIVE.has(e.bucket)&&inScope(e,sup));
+  $('#tbl thead').innerHTML='<tr><th>Date</th><th>Company</th><th>Ticker</th><th>Mkt cap</th><th>Event</th><th class="why">Why now</th><th>Status</th><th>Links</th></tr>';
+  $('#tbl tbody').innerHTML=rows.map(e=>{
+    const m=e.ticker?CAPMAP[e.ticker]:null;
+    const bm=BUCKET_META[e.bucket]||[e.bucket,'#64748b'];
+    const key=e.bucket+'|'+e.cik+'|'+e.date;
+    const isNew=!SEEN_PREV[key];
+    const st=(pipe[e.ticker||e.cik]||{}).status||'';
+    const links=[e.ticker?'<a href="/report.html?t='+encodeURIComponent(e.ticker)+'" target="_blank" rel="noopener">report</a>':'',
+                 e.url?'<a href="'+esc(e.url)+'" target="_blank" rel="noopener">filing</a>':''].filter(Boolean).join(' · ');
+    return '<tr><td>'+esc(e.date)+(isNew?'<span class="new">NEW</span>':'')+'</td>'+
+      '<td>'+esc(e.company)+'</td><td>'+esc(e.ticker||'—')+'</td>'+
+      '<td>'+(m?fmtCap(m.cap):'—')+'</td>'+
+      '<td><span class="tag" style="background:'+bm[1]+'">'+esc(bm[0])+'</span> <span class="note">'+esc(e.form)+'</span></td>'+
+      '<td class="why">'+esc(e.why)+(m&&m.sector?' <span class="note">· '+esc(m.sector)+'</span>':'')+'</td>'+
+      '<td><select class="st" data-k="'+esc(e.ticker||e.cik)+'">'+STATUSES.map(s=>'<option'+(s===st?' selected':'')+'>'+s+'</option>').join('')+'</select></td>'+
+      '<td>'+links+'</td></tr>';
+  }).join('');
+  $('#tbl tbody').querySelectorAll('select.st').forEach(s=>s.onchange=()=>setPipe(s.dataset.k,{status:s.value,updated:new Date().toISOString().slice(0,10)}));
+}
+function renderDef(){
+  $('#defTbl thead').innerHTML='<tr><th>Notified</th><th>Company</th><th>Tickers</th><th>Deficiency</th><th>Market</th><th>Links</th></tr>';
+  $('#defTbl tbody').innerHTML=DEF.slice(0,300).map(d=>{
+    const t=(d.tickers||[])[0]||'';
+    return '<tr><td>'+esc(d.notified)+'</td><td>'+esc(d.company)+'</td><td>'+esc((d.tickers||[]).join(', '))+'</td><td>'+esc(d.deficiency)+'</td><td>'+esc(d.market)+'</td>'+
+      '<td>'+(t?'<a href="/report.html?t='+encodeURIComponent(t)+'" target="_blank" rel="noopener">report</a>':'')+'</td></tr>';
+  }).join('');
+}
+function renderIpos(){
+  if(!IPO)return;
+  const rows=[].concat(
+    (IPO.priced||[]).map(r=>Object.assign({group:'Priced'},r)),
+    (IPO.upcoming||[]).map(r=>Object.assign({group:'Upcoming'},r)),
+    (IPO.filed||[]).slice(0,80).map(r=>Object.assign({group:'Filed'},r)));
+  $('#ipoTbl thead').innerHTML='<tr><th>Stage</th><th>Date</th><th>Company</th><th>Ticker</th><th>Exchange</th><th>Amount</th><th>Links</th></tr>';
+  $('#ipoTbl tbody').innerHTML=rows.map(r=>'<tr><td>'+esc(r.group)+'</td><td>'+esc(r.date)+'</td><td>'+esc(r.company)+'</td><td>'+esc(r.symbol||'—')+'</td><td>'+esc(r.exchange)+'</td><td>'+esc(r.amount||'')+'</td>'+
+    '<td>'+(r.symbol?'<a href="/report.html?t='+encodeURIComponent(r.symbol)+'" target="_blank" rel="noopener">report</a>':'')+'</td></tr>').join('');
+}
+function download(){
+  const sup=suppressed(); const pipe=pipeline();
+  const rows=FEED.filter(e=>ACTIVE.has(e.bucket)&&inScope(e,sup));
+  const cols=['company_name','ticker','cik','exchange','sector','industry','market_cap','trigger_event','trigger_form','trigger_date','why_now','lead_status','lead_notes','lead_source','filing_url','date_added'];
+  const today=new Date().toISOString().slice(0,10);
+  const guard=v=>{const s=String(v==null?'':v);return /^[=+\-@]/.test(s)?("'"+s):s;};
+  const escC=v=>{const s=guard(v);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;};
+  const lines=[cols.join(',')].concat(rows.map(e=>{
+    const m=e.ticker?CAPMAP[e.ticker]:null; const p=pipe[e.ticker||e.cik]||{};
+    const bm=BUCKET_META[e.bucket]||[e.bucket];
+    return [e.company,e.ticker,e.cik,m?m.exch:'',m?m.sector:'',m?m.industry:'',m?m.cap:'',bm[0],e.form,e.date,e.why,p.status||'New',p.note||'','ir-lead-feed',e.url,today].map(escC).join(',');
+  }));
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/csv'}));
+  a.download='ir_lead_feed_'+today+'.csv';a.click();
+}
+$('#run').onclick=run; $('#dl').onclick=download; $('#scope').onchange=()=>{renderBuckets();render();};
+$('#suppress').value=LS.get('suppressRaw','');
+$('#suppress').oninput=()=>{LS.set('suppressRaw',$('#suppress').value);renderBuckets();render();};
+(function(){var b=document.getElementById('theme');function u(){if(b)b.textContent=document.body.classList.contains('dark')?'☀ Light':'☾ Dark';}if(localStorage.getItem('theme')==='dark')document.body.classList.add('dark');u();if(b)b.onclick=function(){document.body.classList.toggle('dark');localStorage.setItem('theme',document.body.classList.contains('dark')?'dark':'light');u();};})();
+</script>
+</body>
+</html>

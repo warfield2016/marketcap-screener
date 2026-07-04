@@ -1,24 +1,54 @@
-# US Market-Cap Screener + Company Research
+# IR Lead-Gen Screener
 
-A small web app for screening US-listed micro/small caps and pulling
-deep company data from public sources. No API keys required.
+A web app for finding and qualifying **investor-relations leads** among US
+micro/small-cap public companies — built entirely on free, key-less public
+data (SEC EDGAR + NASDAQ). Screen the universe, watch trigger events, rank by
+who needs IR *and can pay for it*, and walk into every call with a pitch sheet.
 
 ## Pages
-- `index.html` — NASDAQ/NYSE/AMEX market-cap screener (filter, enrich rows, CSV)
-- `report.html` — per-company report: contacts, financials, 10-K business
-  description, liabilities/cash/cost breakdowns, exec pay, employee count,
-  90-day volume; export to PDF and CSV
+- `index.html` — market-cap screener (NASDAQ/NYSE/AMEX) with **IR-fit
+  scoring**: ranks shown companies by *Need × Ability-to-pay*, fills analyst
+  coverage + institutional-ownership columns, hover a score for the reasons.
+- `leads.html` — **the Monday-morning lead feed**: every company that fired an
+  IR-buying trigger this week (priced offerings, S-1s, new shelves, listing
+  deficiencies, officer changes, auditor changes, late filers, 8-A uplistings,
+  spin-offs, activist 13Ds), joined with market caps, plus the live NASDAQ
+  deficiency list and the IPO pipeline. Lead status/notes persist locally;
+  suppression list; HubSpot-ready CSV export.
+- `report.html` — per-company **pre-call brief**: contacts, CEO/CFO names
+  (Form 3/4), analyst coverage, institutional ownership, incumbent-IR-firm
+  detection, auto-generated pitch angles, financials, 10-K business
+  description, exec pay, 90-day volume; PDF/CSV export.
 
-## Data sources
-- SEC EDGAR (submissions, XBRL companyfacts, 10-K, DEF 14A proxy)
-- NASDAQ (screener + quote), Stooq (daily price/volume)
+## Scoring model (api/signals.js)
+`score = Need (0-100) × Ability-to-pay (0.3-1.25)`
+- **Need**: zero/thin analyst coverage, low institutional %, dollar volume
+  below the ~$250K/day institutional floor, newly public, listing deficiency,
+  recent officer change, live registrations, late filings, reverse split.
+- **Ability**: cash balance, raise closed in the last 9 months, live shelf;
+  discounted when runway <6mo with no financing path.
+- **Cautions** (flags, never fit points): going concern, toxic financing,
+  ≥100% dilution, sub-$1 stock, stale financials, shell risk.
+- **Avoid** (score 0): bankruptcy 8-K 1.03, Form 25/15 deregistration.
+
+## Data sources (all free, no API keys)
+- SEC EDGAR: submissions JSON (8-K item codes), XBRL companyfacts, full-text
+  search (efts.sec.gov — also unscoped as the trigger feed), Form 3/4/5 XML
+  (officer names), press-release exhibits (IR-firm detection)
+- NASDAQ public JSON: screener, quote/summary, short interest, analyst
+  ratings, institutional holdings, IPO calendar, noncompliant-companies list
 
 ## API (Vercel serverless functions, Node)
-`api/screener.js`, `api/lookup.js`, `api/tenk.js`, `api/financials.js`,
-`api/volume.js`, `api/comp.js`
+`screener` `lookup` `signals` `feed` `deficient` `ipos` `analysts` `inst`
+`officers` `irfirm` `tenk` `financials` `volume` `comp` `short`
+
+## Run locally
+`node dev-server.js` → http://localhost:3210 (no Vercel CLI needed).
 
 ## Deploy
-Vercel: `vercel deploy --prod` from this folder, or connect this repo to
+Vercel: `vercel deploy --prod` from this folder, or connect the repo to
 Vercel's Git integration for auto-deploy on push.
 
-Not investment advice.
+All data comes from public SEC filings and public exchange pages. This tool is
+for issuer-facing business development only — it is not investment advice and
+produces no investor-facing content.

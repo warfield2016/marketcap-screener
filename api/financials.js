@@ -11,7 +11,8 @@ const norm = (s) => (s || "").toUpperCase().trim().replace(/[\/.]/g, "-");
 
 function pickUnits(node) { const u = node.units || {}; if (u.USD) return [u.USD, "USD"]; for (const k in u) if (k.length === 3) return [u[k], k]; for (const k in u) return [u[k], k]; return [null, null]; }
 function latestInstant(arr) { let b = null; for (const f of arr) { if (!f.end) continue; const k = f.end + "|" + (f.fy || 0); if (!b || k > b.k) b = { k, v: f.val, end: f.end }; } return b; }
-function latestAnnual(arr) { const c = []; for (const f of arr) { if (!f.end) continue; let days = null; if (f.start) days = (Date.parse(f.end) - Date.parse(f.start)) / 86400000; const an = f.fp === "FY" || (days !== null && days >= 330 && days <= 400); c.push([an ? 1 : 0, f.end, f.fy || 0, f.val]); } if (!c.length) return null; c.sort((a, b) => (b[0] - a[0]) || (a[1] < b[1] ? 1 : -1) || (b[2] - a[2])); return { v: c[0][3], end: c[0][1] }; }
+// fy/fp describe the FILING, not the fact period — only a 330-400 day span is annual.
+function latestAnnual(arr) { const c = []; for (const f of arr) { if (!f.end || !f.start) continue; const days = (Date.parse(f.end) - Date.parse(f.start)) / 86400000; const an = days >= 330 && days <= 400; c.push([an ? 1 : 0, f.end, f.fy || 0, f.val]); } if (!c.length) return null; c.sort((a, b) => (b[0] - a[0]) || String(b[1]).localeCompare(String(a[1])) || (b[2] - a[2])); return { v: c[0][3], end: c[0][1] }; }
 function getOne(facts, names, kind) {
   const f = facts.facts || {};
   for (const tax of ["us-gaap", "ifrs-full"]) { const nodes = f[tax] || {}; for (const nm of names) { const node = nodes[nm]; if (!node) continue; const [arr, cur] = pickUnits(node); if (!arr) continue; const r = kind === "i" ? latestInstant(arr) : latestAnnual(arr); if (r && r.v != null) return { value: r.v, end: r.end, cur }; } }

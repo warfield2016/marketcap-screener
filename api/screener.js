@@ -50,13 +50,20 @@ function extractRows(payload) {
   return [];
 }
 
+async function fetchT(url, opts, ms) {
+  const c = new AbortController();
+  const t = setTimeout(() => c.abort(), ms || 10000);
+  try { return await fetch(url, Object.assign({ signal: c.signal }, opts || {})); }
+  finally { clearTimeout(t); }
+}
+
 // Best-effort: grab Akamai cookies from the screener page so the API call
 // looks like it came from a real browser session.
 async function warmCookies() {
   try {
-    const r = await fetch(
+    const r = await fetchT(
       "https://www.nasdaq.com/market-activity/stocks/screener",
-      { headers: BROWSER_HEADERS }
+      { headers: BROWSER_HEADERS }, 8000
     );
     const jar =
       (r.headers.getSetCookie && r.headers.getSetCookie()) ||
@@ -73,18 +80,24 @@ async function fetchExchange(ex, cookie) {
     ex;
   const headers = Object.assign({}, BROWSER_HEADERS);
   if (cookie) headers.Cookie = cookie;
-  const r = await fetch(url, { headers });
-  if (!r.ok) {
-    const err = new Error("upstream HTTP " + r.status + " for " + ex);
-    err.status = r.status;
-    throw err;
+  let lastErr;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const r = await fetchT(url, { headers }, 9000);
+      if (r.ok) return extractRows(await r.json());
+      lastErr = new Error("upstream HTTP " + r.status + " for " + ex);
+      lastErr.status = r.status;
+      if (r.status < 500 && r.status !== 403 && r.status !== 429) break;
+    } catch (e) { lastErr = e; }
+    await new Promise((s) => setTimeout(s, 600));
   }
-  return extractRows(await r.json());
+  throw lastErr || new Error("fetch failed for " + ex);
 }
 
 function toCSV(rows) {
   const esc = (v) => {
-    const s = String(v == null ? "" : v);
+    let s = String(v == null ? "" : v);
+    if (/^[=+\-@]/.test(s)) s = "'" + s; // Excel formula-injection guard
     return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   };
   const lines = [OUTPUT_COLUMNS.join(",")];
@@ -116,12 +129,15 @@ module.exports = async (req, res) => {
 
     const seen = new Set();
     const out = [];
+    let excludedNoCap = 0;
     for (const { ex, rows } of results) {
       for (const raw of rows) {
         const sym = (raw.symbol || "").trim();
         if (!sym || seen.has(sym)) continue;
+        // Warrants/units/rights are never IR leads — the underlying common is.
+        if (/\b(warrants?|rights?|units?)\b/i.test(raw.name || "")) continue;
         const cap = parseMoney(raw.marketCap != null ? raw.marketCap : raw.marketcap);
-        if (cap == null || cap <= 0) continue;
+        if (cap == null || cap <= 0) { excludedNoCap++; continue; }
         if (cap < min || cap > max) continue;
         const sec = (raw.sector || "").trim();
         if (sector && sec.toLowerCase() !== sector) continue;
@@ -152,11 +168,13 @@ module.exports = async (req, res) => {
       return res.status(200).send(toCSV(out));
     }
 
+    res.setHeader("Cache-Control", "s-maxage=300, stale-while-revalidate=3600");
     return res.status(200).json({
       count: out.length,
       min,
       max,
       exchanges: exchanges.map((e) => EXCHANGE_LABEL[e]),
+      excludedNoCap,
       generatedAt: new Date().toISOString(),
       rows: out,
     });
