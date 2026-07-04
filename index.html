@@ -209,19 +209,22 @@ async function scoreShown(){
 }
 async function shortShown(){
   const q=($("#search").value||"").toLowerCase();
-  const rows=DATA.filter(r=>!q||[r.Symbol,r.Company,r.Sector,r.Industry,r.Country].join(" ").toLowerCase().includes(q));
+  const rows=DATA.filter(r=>!q||[r.Symbol,r.Company,r.Sector,r.Industry,r.Country].join(" ").toLowerCase().includes(q)).slice(0,30);
   if(!rows.length)return;
-  const btn=$("#short"); btn.disabled=true; $("#enrichStatus").textContent="Pulling FINRA short interest…";
-  try{
-    const syms=rows.slice(0,600).map(r=>r.Symbol).join(",");
-    const resp=await fetch("/api/short?tickers="+encodeURIComponent(syms));
-    const j=await resp.json();
-    if(!resp.ok) throw new Error(j.error||("HTTP "+resp.status));
-    const d=j.data||{}; let hit=0;
-    for(const r of rows){ if(!ENR[r.Symbol]) ENR[r.Symbol]={}; const s=d[r.Symbol]; if(s){ ENR[r.Symbol].short=s.shortShares; ENR[r.Symbol].dtc=s.daysToCover; ENR[r.Symbol].schg=s.windowChangePct; hit++; } else if(ENR[r.Symbol].short===undefined){ ENR[r.Symbol].short=null; } }
-    sortKey="_short"; sortDir=-1; render();
-    $("#enrichStatus").textContent="Short interest for "+hit+"/"+rows.length+" (FINRA settlement "+(j.settlement||"n/a")+"). Sorted by most shorted; click Download CSV to keep it.";
-  }catch(e){ $("#enrichStatus").innerHTML='<span class="err">'+String(e.message||e)+"</span>"; }
+  const btn=$("#short"); btn.disabled=true; let done=0, hit=0;
+  for(const r of rows){
+    if(!ENR[r.Symbol]) ENR[r.Symbol]={};
+    if(ENR[r.Symbol].short===undefined){
+      try{const resp=await fetch("/api/short?ticker="+encodeURIComponent(r.Symbol)); const d=await resp.json();
+        if(resp.ok&&d.shortShares!=null){ENR[r.Symbol].short=d.shortShares;ENR[r.Symbol].dtc=d.daysToCover;ENR[r.Symbol].schg=d.windowChangePct;hit++;}
+        else ENR[r.Symbol].short=null;
+      }catch(e){ENR[r.Symbol].short=null;}
+      await new Promise(s=>setTimeout(s,150));
+    }
+    done++; $("#enrichStatus").textContent="Short interest "+done+"/"+rows.length+"…"; render();
+  }
+  sortKey="_short"; sortDir=-1; render();
+  $("#enrichStatus").textContent="Short interest for "+hit+"/"+rows.length+" (NASDAQ). Sorted by most shorted; Download CSV to keep it.";
   btn.disabled=false;
 }
 $("#run").onclick=run; $("#search").oninput=render; $("#dl").onclick=download; $("#enrich").onclick=enrichShown; $("#score").onclick=scoreShown; $("#short").onclick=shortShown;

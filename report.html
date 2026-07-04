@@ -193,7 +193,7 @@ function downloadCSV(){
     rows.push(['Toxic financing language', sg.toxicFinancing||'']);
     rows.push(['IR-fit matched signals', (s.matched||[]).join('; ')]);
   }
-  if(CUR.deep&&CUR.deep.short&&CUR.deep.short.data){const sd=CUR.deep.short.data[CUR.d.ticker]; if(sd){ rows.push(['Short shares', sd.shortShares==null?'':sd.shortShares]); rows.push(['Days to cover', sd.daysToCover==null?'':sd.daysToCover]); rows.push(['Short change vs ~60d %', sd.windowChangePct==null?'':sd.windowChangePct]); rows.push(['Short settlement', CUR.deep.short.settlement||'']); }}
+  if(CUR.deep&&CUR.deep.short&&CUR.deep.short.shortShares!=null){const sd=CUR.deep.short; rows.push(['Short shares', sd.shortShares]); rows.push(['Days to cover', sd.daysToCover==null?'':sd.daysToCover]); rows.push(['Short change vs ~60d %', sd.windowChangePct==null?'':sd.windowChangePct]); rows.push(['Short settlement', sd.settlement||'']); }
   const e=v=>{const s=String(v==null?'':v);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;};
   const csv=rows.map(r=>r.map(e).join(',')).join('\n');
   const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
@@ -225,8 +225,8 @@ async function loadDeep(){
     } else team+='<div class="tag" style="margin-top:6px">No DEF 14A proxy on file.</div>';
     team+='</div>';
     let trad='<div class="sec"><h3>Short interest <span class="tag">FINRA</span></h3>';
-    const sd=(shortR&&shortR.data)?(shortR.data[t]||shortR.data[Object.keys(shortR.data)[0]]):null;
-    if(sd&&sd.shortShares!=null){ trad+=kv('Short shares',(+sd.shortShares).toLocaleString(),shortR.settlement||''); trad+=kv('Days to cover',sd.daysToCover!=null?sd.daysToCover:'—'); if(sd.windowChangePct!=null) trad+=kv('Change vs ~60d',(sd.windowChangePct>0?'+':'')+sd.windowChangePct+'%'); }
+    const sd=(shortR&&shortR.shortShares!=null)?shortR:null;
+    if(sd){ trad+=kv('Short shares',(+sd.shortShares).toLocaleString(),sd.settlement||''); trad+=kv('Days to cover',sd.daysToCover!=null?sd.daysToCover:'—'); if(sd.windowChangePct!=null) trad+=kv('Change vs ~60d',(sd.windowChangePct>0?'+':'')+sd.windowChangePct+'%'); }
     else trad+='<div class="muted">No FINRA short interest on file for this symbol.</div>';
     trad+='</div>';
     $('#deepOut').innerHTML=sigPanel(sigR)+`<div class="panel"><div class="grid">
