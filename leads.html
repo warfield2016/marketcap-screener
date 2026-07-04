@@ -70,10 +70,10 @@
       <div class="field"><label for="scope">Show</label>
         <select id="scope"><option value="band">Only in cap band</option><option value="all">All triggers (incl. unmatched)</option></select>
       </div>
-      <button id="run" class="primary">Load triggers</button>
+      <button id="run" class="primary">Reload triggers</button>
       <button id="dl" class="ghost">Export call list CSV</button>
     </div>
-    <div id="status" class="status">Click “Load triggers” — pulls the EDGAR trigger feed, NASDAQ deficiency list and IPO calendar, and joins market caps.</div>
+    <div id="status" class="status">Loading this week’s triggers — EDGAR trigger feed, NASDAQ deficiency list, IPO calendar…</div>
     <div id="buckets" class="chips"></div>
   </div>
 
@@ -221,6 +221,7 @@ function download(){
 $('#run').onclick=run; $('#dl').onclick=download; $('#scope').onchange=()=>{renderBuckets();render();};
 $('#suppress').value=LS.get('suppressRaw','');
 $('#suppress').oninput=()=>{LS.set('suppressRaw',$('#suppress').value);renderBuckets();render();};
+run(); // Monday-morning page: this week's triggers load themselves
 (function(){var b=document.getElementById('theme');function u(){if(b)b.textContent=document.body.classList.contains('dark')?'☀ Light':'☾ Dark';}if(localStorage.getItem('theme')==='dark')document.body.classList.add('dark');u();if(b)b.onclick=function(){document.body.classList.toggle('dark');localStorage.setItem('theme',document.body.classList.contains('dark')?'dark':'light');u();};})();
 </script>
 </body>
