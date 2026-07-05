@@ -11,8 +11,12 @@
     "api/market.js": { "maxDuration": 30 },
     "api/lists.js": { "maxDuration": 30 },
     "api/officers.js": { "maxDuration": 60 },
-    "api/irfirm.js": { "maxDuration": 60 }
+    "api/irfirm.js": { "maxDuration": 60 },
+    "api/cron.js": { "maxDuration": 60 }
   },
+  "crons": [
+    { "path": "/api/cron", "schedule": "0 11 * * *" }
+  ],
   "rewrites": [
     { "source": "/api/analysts", "destination": "/api/market?kind=analysts" },
     { "source": "/api/inst", "destination": "/api/market?kind=inst" },

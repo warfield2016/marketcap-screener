@@ -42,6 +42,17 @@ who needs IR *and can pay for it*, and walk into every call with a pitch sheet.
 `screener` `lookup` `signals` `feed` `deficient` `ipos` `analysts` `inst`
 `officers` `irfirm` `tenk` `financials` `volume` `comp` `short`
 
+## Daily brief (api/cron.js)
+A Vercel cron hits `/api/cron` daily (11:00 UTC): scores the week's hottest
+in-band triggers and returns a digest JSON (cached 6h — GET it anytime as a
+preview). Optional env vars unlock more:
+- `CRON_SECRET` — Vercel sends it as a Bearer token on scheduled runs;
+  email only fires on authorized runs
+- `RESEND_API_KEY` + `DIGEST_TO` (+ `DIGEST_FROM`) — emails the digest
+- `GOOGLE_CSE_KEY` + `GOOGLE_CSE_CX` — Tier-2 web-SERP checks on the top 5
+  leads (incumbent-IR-firm detection beyond EDGAR, CFO LinkedIn lookup);
+  Google Programmable Search free tier is 100 queries/day, the cron uses ~10
+
 ## Run locally
 `node dev-server.js` → http://localhost:3210 (no Vercel CLI needed).
 
