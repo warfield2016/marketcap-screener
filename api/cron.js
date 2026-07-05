@@ -36,7 +36,14 @@ async function cse(q) {
   try {
     const u = "https://www.googleapis.com/customsearch/v1?key=" + key + "&cx=" + cx + "&num=5&q=" + encodeURIComponent(q);
     const r = await fetchT(u, {}, 8000);
-    if (!r.ok) { if (!CSE_STATUS) CSE_STATUS = "http " + r.status; return null; }
+    if (!r.ok) {
+      if (!CSE_STATUS || /^http/.test(CSE_STATUS)) {
+        let reason = "";
+        try { const eb = await r.json(); reason = ((eb.error || {}).errors || [{}])[0].reason || (eb.error || {}).status || ""; reason += ": " + String((eb.error || {}).message || "").slice(0, 120); } catch (x) { /* no body */ }
+        CSE_STATUS = "http " + r.status + (reason ? " (" + reason + ")" : "");
+      }
+      return null;
+    }
     if (!CSE_STATUS) CSE_STATUS = "ok";
     const j = await r.json();
     return (j.items || []).map((it) => ({ title: it.title || "", link: it.link || "", snippet: it.snippet || "" }));
@@ -171,6 +178,9 @@ module.exports = async (req, res) => {
     // Never cache: a cached hit would skip the function on the scheduled run
     // and silently drop the email. One 30s compute per day is fine.
     res.setHeader("Cache-Control", "no-store");
-    return res.status(200).json({ ...digest, emailed, isCron, note: "GET = digest preview (cached). Scheduled runs with CRON_SECRET + RESEND_API_KEY + DIGEST_TO also email it." });
+    const authDebug = req.headers.authorization
+      ? { headerLen: String(req.headers.authorization).length, expectedLen: process.env.CRON_SECRET ? ("Bearer " + process.env.CRON_SECRET).length : 0 }
+      : undefined;
+    return res.status(200).json({ ...digest, emailed, isCron, authDebug, note: "GET = digest preview. Scheduled runs with CRON_SECRET + RESEND_API_KEY + DIGEST_TO also email it." });
   } catch (e) { return res.status(502).json({ error: "cron failed", detail: String((e && e.message) || e) }); }
 };
