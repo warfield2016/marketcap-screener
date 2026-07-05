@@ -1,10 +1,11 @@
-// Vercel serverless function: GET /api/market?kind=analysts|inst|short|volume&ticker=XYZ
+// Vercel serverless function: GET /api/market?kind=analysts|inst|short|volume|visibility&ticker=XYZ
 // Consolidated per-ticker market-data endpoint (Hobby plan allows max 12
 // functions). vercel.json rewrites keep the original paths working:
-//   /api/analysts -> /api/market?kind=analysts   (analyst coverage)
-//   /api/inst     -> /api/market?kind=inst       (institutional ownership)
-//   /api/short    -> /api/market?kind=short      (short interest)
-//   /api/volume   -> /api/market?kind=volume     (90-day price/volume)
+//   /api/analysts   -> /api/market?kind=analysts   (analyst coverage)
+//   /api/inst       -> /api/market?kind=inst       (institutional ownership)
+//   /api/short      -> /api/market?kind=short      (short interest)
+//   /api/volume     -> /api/market?kind=volume     (90-day price/volume)
+//   /api/visibility -> /api/market?kind=visibility (media coverage via Google News RSS)
 async function fetchT(url, opts, ms) { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms || 12000); try { return await fetch(url, Object.assign({ signal: c.signal }, opts || {})); } finally { clearTimeout(t); } }
 const NH = { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/124 Safari/537.36", "Accept": "application/json", "Origin": "https://www.nasdaq.com", "Referer": "https://www.nasdaq.com/" };
 const norm = (s) => (s || "").toUpperCase().trim().replace(/[.\/]/g, "-");
@@ -153,15 +154,83 @@ async function volume(ticker, res) {
   return res.status(200).json({ ticker, source, days, avgVolume: avg, tradingDays: days.length });
 }
 
-const KINDS = { analysts, inst, short, volume };
+// ---- media visibility (Google News RSS — keyless) ----
+// Auto-generated quote/screener pages: not earned coverage.
+const JUNK_SRC = /chartmill|stock ?titan|marketbeat|tipranks|simply wall|gurufocus|stockinvest|defense world|etf daily|insider monkey|stocknews\.com|quiver|zacks\.com|newser|stocktwits|webull|barchart|finviz|tradingview|tradingkey|investing\.com|marketscreener|financialcontent|baystreet\.ca|bitget|kavout|stockstotrade|citybiz/i;
+// Newswires carry the company's own press releases: self-published, not earned.
+const WIRE_SRC = /globenewswire|pr ?newswire|business ?wire|access ?newswire|accesswire|newsfile|einpresswire|issuewire|newswire\.com|prweb/i;
+// Paid-promotion footprints — a §17(b)-adjacent client-quality caution.
+const PROMO = /new to the street|redchip|uptick newswire|stock day media|smallcapvoice|money ?tv|proactive (investors?|financial news)|paid (advertisement|promotion)|sponsored (content|post)/i;
+let NAMEMAP = null;
+async function secName(ticker) {
+  if (!NAMEMAP) {
+    const r = await fetchT("https://www.sec.gov/files/company_tickers.json", { headers: { "User-Agent": "MarketCapScreener/1.0 (contact@example.com)" } }, 12000);
+    if (!r.ok) return "";
+    const d = await r.json(); const m = {};
+    for (const k in d) { const t = (d[k].ticker || "").toUpperCase(); if (t) m[t] = d[k].title || ""; }
+    NAMEMAP = m;
+  }
+  return NAMEMAP[ticker] || "";
+}
+function cleanName(name) {
+  let s = String(name || "").trim();
+  for (let i = 0; i < 2; i++) s = s.replace(/[,]?\s+(incorporated|corporation|inc|corp|ltd|plc|co|company|limited|s\.?a\.?|n\.?v\.?|a\.?g\.?)\.?$/i, "");
+  return s.replace(/\s+\/[A-Z]{2}\/?$/, "").trim(); // EDGAR "/DE/" state suffixes
+}
+const deent = (s) => String(s || "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/<!\[CDATA\[|\]\]>/g, "");
+const GENERIC_WORDS = new Set("one two three four five six seven eight nine ten first second american america united national general global international worldwide digital capital holdings holding group media technologies technology tech industries industrial solutions systems energy power health healthcare medical pharma mobile smart next new star gold silver summit apex prime alpha core edge wave quantum future city home life trust standard pacific atlantic eastern western northern southern security data cloud labs bio green blue red black white diamond eagle liberty freedom victory pioneer premier elite superior advanced applied brands acquisition partners ventures enterprises resources materials sciences dynamics works".split(" "));
+function genericName(clean) {
+  const toks = clean.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  return toks.length > 0 && toks.length <= 3 && toks.every((t) => GENERIC_WORDS.has(t));
+}
+async function visibility(ticker, res, req) {
+  let name = ((req.query || {}).name || "").trim() || (await secName(ticker));
+  if (!name) return res.status(404).json({ error: "no company name for " + ticker + " — pass ?name=" });
+  const clean = cleanName(name);
+  // Generic names ("TEN Holdings") match unrelated text; anchor with ticker.
+  const q = genericName(clean) ? '"' + clean + '" "' + nasdaqSym(ticker) + '"' : '"' + clean + '"';
+  const url = "https://news.google.com/rss/search?q=" + encodeURIComponent(q) + "&hl=en-US&gl=US&ceid=US:en";
+  const r = await fetchT(url, { headers: { "User-Agent": NH["User-Agent"] } }, 9000);
+  if (!r.ok) { const e = new Error("google news HTTP " + r.status); e.status = r.status; throw e; }
+  const xml = await r.text();
+  const items = [];
+  const re = /<item>([\s\S]*?)<\/item>/g; let m;
+  while ((m = re.exec(xml)) && items.length < 100) {
+    const it = m[1];
+    const g = (tag) => { const x = it.match(new RegExp("<" + tag + "[^>]*>([\\s\\S]*?)</" + tag + ">")); return x ? deent(x[1]).trim() : ""; };
+    const t = Date.parse(g("pubDate"));
+    items.push({ title: g("title"), source: g("source"), date: isNaN(t) ? null : new Date(t).toISOString().slice(0, 10), ts: isNaN(t) ? 0 : t });
+  }
+  const now = Date.now();
+  const win = (days) => items.filter((x) => x.ts && now - x.ts <= days * 86400000);
+  const classify = (x) => (PROMO.test(x.source) || PROMO.test(x.title)) ? "promo" : WIRE_SRC.test(x.source) ? "wire" : JUNK_SRC.test(x.source) ? "junk" : "real";
+  const in90 = win(90), in30 = win(30);
+  const realIn = (list) => list.filter((x) => classify(x) === "real");
+  const real90 = realIn(in90), real30 = realIn(in30);
+  const promo = items.filter((x) => classify(x) === "promo").slice(0, 5).map((x) => ({ source: x.source, title: x.title.slice(0, 90), date: x.date }));
+  const allReal = items.filter((x) => classify(x) === "real").sort((a, b) => b.ts - a.ts);
+  res.setHeader("Cache-Control", "s-maxage=86400, stale-while-revalidate=172800");
+  return res.status(200).json({
+    ticker, name, query: q,
+    newsCount30d: in30.length, newsCount90d: in90.length,
+    realCount30d: real30.length, realCount90d: real90.length,
+    wireCount90d: in90.filter((x) => classify(x) === "wire").length,
+    lastReal: allReal[0] ? { date: allReal[0].date, source: allReal[0].source, title: allReal[0].title.slice(0, 120) } : null,
+    promoFlags: promo, sampledMax: 100,
+    note: "real = earned coverage (excludes wires, auto-generated quote pages, paid promotion). Feed caps at 100 items.",
+    source: "google news rss (keyless)",
+  });
+}
+
+const KINDS = { analysts, inst, short, volume, visibility };
 
 module.exports = async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   const q = req.query || {};
   const kind = String(q.kind || "").toLowerCase();
   const ticker = norm((q.ticker || q.tickers || "").toString().split(",")[0]);
-  if (!KINDS[kind]) return res.status(400).json({ error: "pass ?kind=analysts|inst|short|volume" });
+  if (!KINDS[kind]) return res.status(400).json({ error: "pass ?kind=analysts|inst|short|volume|visibility" });
   if (!ticker) return res.status(400).json({ error: "pass ?ticker=SYMBOL" });
-  try { return await KINDS[kind](ticker, res); }
+  try { return await KINDS[kind](ticker, res, req); }
   catch (e) { return res.status(502).json({ error: kind + " failed", detail: String((e && e.message) || e) }); }
 };

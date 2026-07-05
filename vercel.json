@@ -19,6 +19,7 @@
     { "source": "/api/short", "destination": "/api/market?kind=short" },
     { "source": "/api/volume", "destination": "/api/market?kind=volume" },
     { "source": "/api/deficient", "destination": "/api/lists?kind=deficient" },
-    { "source": "/api/ipos", "destination": "/api/lists?kind=ipos" }
+    { "source": "/api/ipos", "destination": "/api/lists?kind=ipos" },
+    { "source": "/api/visibility", "destination": "/api/market?kind=visibility" }
   ]
 }

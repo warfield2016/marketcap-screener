@@ -136,6 +136,46 @@ function firstFilingDate(sub) {
 async function nasdaqJson(url) {
   try { const r = await fetchT(url, { headers: NH }, 7000); if (!r.ok) return null; return await r.json(); } catch (e) { return null; }
 }
+// Media visibility via Google News RSS (keyless, best-effort). Classifies
+// earned coverage vs newswire self-publishing vs auto-generated quote pages,
+// and flags paid-promotion footprints (§17(b)-adjacent client-quality risk).
+const JUNK_SRC = /chartmill|stock ?titan|marketbeat|tipranks|simply wall|gurufocus|stockinvest|defense world|etf daily|insider monkey|stocknews\.com|quiver|zacks\.com|newser|stocktwits|webull|barchart|finviz|tradingview|tradingkey|investing\.com|marketscreener|financialcontent|baystreet\.ca|bitget|kavout|stockstotrade|citybiz/i;
+const WIRE_SRC = /globenewswire|pr ?newswire|business ?wire|access ?newswire|accesswire|newsfile|einpresswire|issuewire|newswire\.com|prweb/i;
+const PROMO = /new to the street|redchip|uptick newswire|stock day media|smallcapvoice|money ?tv|proactive (investors?|financial news)|paid (advertisement|promotion)|sponsored (content|post)/i;
+function cleanName(name) {
+  let s = String(name || "").trim();
+  for (let i = 0; i < 2; i++) s = s.replace(/[,]?\s+(incorporated|corporation|inc|corp|ltd|plc|co|company|limited|s\.?a\.?|n\.?v\.?|a\.?g\.?)\.?$/i, "");
+  return s.replace(/\s+\/[A-Z]{2}\/?$/, "").trim();
+}
+const GENERIC_WORDS = new Set("one two three four five six seven eight nine ten first second american america united national general global international worldwide digital capital holdings holding group media technologies technology tech industries industrial solutions systems energy power health healthcare medical pharma mobile smart next new star gold silver summit apex prime alpha core edge wave quantum future city home life trust standard pacific atlantic eastern western northern southern security data cloud labs bio green blue red black white diamond eagle liberty freedom victory pioneer premier elite superior advanced applied brands acquisition partners ventures enterprises resources materials sciences dynamics works".split(" "));
+function genericName(clean) {
+  const toks = clean.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  return toks.length > 0 && toks.length <= 3 && toks.every((t) => GENERIC_WORDS.has(t));
+}
+async function mediaCheck(name, ticker) {
+  try {
+    const clean = cleanName(name);
+    const q = genericName(clean) ? '"' + clean + '" "' + nasdaqSym(ticker) + '"' : '"' + clean + '"';
+    const url = "https://news.google.com/rss/search?q=" + encodeURIComponent(q) + "&hl=en-US&gl=US&ceid=US:en";
+    const r = await fetchT(url, { headers: { "User-Agent": NH["User-Agent"] } }, 6500);
+    if (!r.ok) return { error: true };
+    const xml = await r.text();
+    let real90 = 0, promoHit = "", m;
+    const re = /<item>([\s\S]*?)<\/item>/g;
+    const now = Date.now();
+    while ((m = re.exec(xml))) {
+      const it = m[1];
+      const g = (tag) => { const x = it.match(new RegExp("<" + tag + "[^>]*>([\\s\\S]*?)</" + tag + ">")); return x ? x[1] : ""; };
+      const src = g("source"), title = g("title");
+      if (PROMO.test(src) || PROMO.test(title)) { if (!promoHit) promoHit = src.replace(/<[^>]+>/g, "").trim() || "promo source"; continue; }
+      const ts = Date.parse(g("pubDate"));
+      if (isNaN(ts) || now - ts > 90 * 86400000) continue;
+      if (WIRE_SRC.test(src) || JUNK_SRC.test(src)) continue;
+      real90++;
+    }
+    return { real90, promoHit };
+  } catch (e) { return { error: true }; }
+}
 const numf = (s) => { const v = parseFloat(String(s == null ? "" : s).replace(/[^0-9.\-]/g, "")); return isNaN(v) ? null : v; };
 
 module.exports = async (req, res) => {
@@ -158,6 +198,7 @@ module.exports = async (req, res) => {
       nasdaqJson("https://api.nasdaq.com/api/quote/" + nasdaqSym(ticker) + "/summary?assetclass=stocks"),
       hintPrice ? Promise.resolve(null) : nasdaqJson("https://api.nasdaq.com/api/quote/" + nasdaqSym(ticker) + "/info?assetclass=stocks"),
     ]);
+    const media = await mediaCheck(sub.name || ticker, ticker);
     const partial = !!(gc.error || toxic.error);
     const dataGaps = [];
     if (gc.error) dataGaps.push("going-concern check failed (EDGAR search unavailable)");
@@ -248,6 +289,8 @@ module.exports = async (req, res) => {
     if (reverseSplit) N(4, "Reverse split — uplist/compliance prep");
     if (fl.officerChange >= 4) N(3, "Leadership churn (" + fl.officerChange + " changes/24mo)");
     if (goingConcern && shelf) N(4, "Going concern + live shelf — must build demand");
+    if (!media.error && media.real90 === 0) N(8, "No earned media coverage in 90d");
+    else if (!media.error && media.real90 <= 2) N(4, "Thin media coverage (" + media.real90 + " earned stories/90d)");
     if (need > 100) need = 100;
 
     // ---- ABILITY (0.3-1.25 multiplier) ----
@@ -276,6 +319,8 @@ module.exports = async (req, res) => {
     if (price != null && price < 1) cautions.push("Sub-$1 stock ($" + price + ")");
     if (staleFinancials) cautions.push("Financials stale >15mo — delinquent or dark");
     if (preRevenue && (cash == null || cash < 2e6)) cautions.push("Pre-revenue with minimal cash — shell risk");
+    if (media.promoHit) cautions.push("Paid-promotion footprint (" + media.promoHit + ") — check §17(b) history before pitching");
+    if (media.error) dataGaps.push("media-visibility check unavailable");
 
     // ---- Hard disqualifiers ----
     let score, tier;
@@ -304,6 +349,8 @@ module.exports = async (req, res) => {
         officerChanges24mo: fl.officerChange, lastOfficerChange: fl.officerChangeLast || null,
         lateFilings24mo: fl.lateFilings, bankruptcy8K103: fl.bankruptcy || null,
         deregistration: fl.dereg || null,
+        mediaReal90d: media.error ? null : media.real90,
+        mediaPromo: media.promoHit || null,
       },
       sources: { fullTextSearch: "https://efts.sec.gov/LATEST/search-index", filings: "https://data.sec.gov/submissions/CIK" + cik10 + ".json", xbrl: "https://data.sec.gov/api/xbrl/companyfacts/CIK" + cik10 + ".json", market: "api.nasdaq.com analyst/institutional/summary" },
     });

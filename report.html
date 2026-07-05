@@ -212,6 +212,7 @@ function downloadCSV(){
     if(dp.an&&dp.an.analystCount!=null){rows.push(['Analyst count', dp.an.analystCount]); if((dp.an.brokers||[]).length)rows.push(['Covering brokers', dp.an.brokers.join('; ')]);}
     if(dp.inst&&dp.inst.institutionalPct!=null){rows.push(['Institutional %', dp.inst.institutionalPct]); rows.push(['Institutional holders', dp.inst.holders==null?'':dp.inst.holders]);}
     if(dp.ir&&dp.ir.verdict){rows.push(['IR firm verdict', dp.ir.verdict]); if(dp.ir.detectedFirm)rows.push(['Detected IR firm', dp.ir.detectedFirm.firm+' (last seen '+(dp.ir.detectedFirm.lastSeen||'')+')']); if(dp.ir.contactEmail)rows.push(['IR contact email (from releases)', dp.ir.contactEmail]);}
+    if(dp.vis&&dp.vis.realCount90d!=null){rows.push(['Earned media stories (90d)', dp.vis.realCount90d]); rows.push(['Own press releases (90d)', dp.vis.wireCount90d==null?'':dp.vis.wireCount90d]); if(dp.vis.lastReal)rows.push(['Last real mention', dp.vis.lastReal.date+' ('+dp.vis.lastReal.source+')']); if((dp.vis.promoFlags||[]).length)rows.push(['Paid-promotion footprint', dp.vis.promoFlags.map(p=>p.source).join('; ')]);}
   }
   if(CUR.deep&&CUR.deep.short&&CUR.deep.short.shortShares!=null){const sd=CUR.deep.short; rows.push(['Short shares', sd.shortShares]); rows.push(['Days to cover', sd.daysToCover==null?'':sd.daysToCover]); rows.push(['Short change %'+(sd.windowFrom?(' vs '+sd.windowFrom):''), sd.windowChangePct==null?'':sd.windowChangePct]); rows.push(['Short settlement', sd.settlement||'']); }
   const guard=v=>{const s=String(v==null?'':v);return /^[=+\-@]/.test(s)?("'"+s):s;};
@@ -224,7 +225,7 @@ async function loadDeep(){
   const t=(CUR.d&&CUR.d.ticker)||''; if(!t)return;
   const btn=$('#loadDeep'); btn.disabled=true; $('#deepStatus').textContent='Pulling financials, volume, pay, leadership, coverage, ownership and IR-firm intel…';
   try{
-    const [finR,volR,compR,tenR,sigR,shortR,offR,anR,instR,irR]=await Promise.all([
+    const [finR,volR,compR,tenR,sigR,shortR,offR,anR,instR,irR,visR]=await Promise.all([
       fetch('/api/financials?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
       fetch('/api/volume?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
       fetch('/api/comp?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
@@ -234,10 +235,11 @@ async function loadDeep(){
       fetch('/api/officers?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
       fetch('/api/analysts?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
       fetch('/api/inst?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
-      fetch('/api/irfirm?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({}))
+      fetch('/api/irfirm?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
+      fetch('/api/visibility?ticker='+encodeURIComponent(t)+'&name='+encodeURIComponent((CUR.d&&CUR.d.name)||'')).then(r=>r.json()).catch(()=>({}))
     ]);
     if(tenR&&tenR.employees!==undefined) CUR.employees=tenR.employees;
-    CUR.deep={fin:finR,vol:volR,comp:compR,sig:sigR,short:shortR,off:offR,an:anR,inst:instR,ir:irR}; CUR.sig=sigR;
+    CUR.deep={fin:finR,vol:volR,comp:compR,sig:sigR,short:shortR,off:offR,an:anR,inst:instR,ir:irR,vis:visR}; CUR.sig=sigR;
     const cur=(finR.currency)||'USD'; const cu=v=>cur==='USD'?money(v):(v==null?'—':cur+' '+Math.round(v).toLocaleString());
     const tbl=(title,rows,tag,note)=> (rows&&rows.length)?`<div class="sec"><h3>${title}${tag?` <span class="tag">${tag}</span>`:''}</h3>${rows.map(r=>kv(esc(r.label), cu(r.value), r.asOf||'')).join('')}${note?`<div class="tag" style="margin-top:4px">${note}</div>`:''}</div>`:`<div class="sec"><h3>${title}</h3><div class="muted">Not separately tagged in XBRL.</div></div>`;
     const vol=(volR&&volR.days&&volR.days.length)?volChart(volR):'<div class="sec" style="grid-column:1/-1"><h3>90-day volume</h3><div class="muted">No daily price history available for this ticker.</div></div>';
@@ -269,15 +271,26 @@ async function loadDeep(){
       if(irR.contactEmail) irf+=kv('IR contact in releases', esc(irR.contactEmail));
     } else irf+='<div class="muted">Check unavailable.</div>';
     irf+='</div>';
+    let vis='<div class="sec"><h3>Media visibility <span class="tag">Google News, 90d</span></h3>';
+    if(visR&&visR.realCount90d!=null){
+      const rc=visR.realCount90d;
+      vis+=kv('Earned coverage (90d)', rc===0?'<b style="color:#dc2626">0 stories — invisible</b>':rc+' stories');
+      vis+=kv('Own press releases (90d)', visR.wireCount90d!=null?visR.wireCount90d:'—','newswires');
+      if(visR.lastReal) vis+=kv('Last real mention', esc(visR.lastReal.date||''), esc(visR.lastReal.source||''));
+      else vis+='<div class="muted" style="font-size:12px;margin-top:4px">No earned coverage found at all.</div>';
+      if((visR.promoFlags||[]).length) vis+='<div style="margin-top:6px"><span class="flag">⚠ paid-promotion footprint: '+esc(visR.promoFlags[0].source||'')+'</span></div>';
+    } else vis+='<div class="muted">Check unavailable.</div>';
+    vis+='</div>';
     let trad='<div class="sec"><h3>Short interest <span class="tag">FINRA</span></h3>';
     const sd=(shortR&&shortR.shortShares!=null)?shortR:null;
     if(sd){ const wl=sd.windowFrom?('vs '+sd.windowFrom):'vs prior period'; trad+=kv('Short shares',(+sd.shortShares).toLocaleString(),sd.settlement||''); trad+=kv('Days to cover',sd.daysToCover!=null?sd.daysToCover:'—'); if(sd.windowChangePct!=null) trad+=kv('Change '+wl,(sd.windowChangePct>0?'+':'')+sd.windowChangePct+'%'); }
     else trad+='<div class="muted">No FINRA short interest on file for this symbol.</div>';
     trad+='</div>';
-    $('#deepOut').innerHTML=sigPanel(sigR)+pitchPanel(sigR,anR,instR,irR,volR)+`<div class="panel"><div class="grid">
+    $('#deepOut').innerHTML=sigPanel(sigR)+pitchPanel(sigR,anR,instR,irR,volR,visR)+`<div class="panel"><div class="grid">
         ${team}
         ${cov}
         ${irf}
+        ${vis}
         ${trad}
         ${tbl('Liabilities by type', finR.liabilities, 'SEC XBRL','Individually tagged items may not sum to the total.')}
         ${tbl('Cash composition', finR.cash, 'SEC XBRL')}
@@ -302,9 +315,12 @@ function sigPanel(s){
       <div style="margin-top:10px;line-height:2">${chips||'<span class="muted">No elevated need signals found.</span>'}</div>
       ${cauts?`<div style="margin-top:6px;line-height:2"><span class="tag">CAUTIONS</span> ${cauts}</div>`:''}</div>`;
 }
-function pitchPanel(s,anR,instR,irR,volR){
+function pitchPanel(s,anR,instR,irR,volR,visR){
   const sg=(s&&s.signals)||{};
   const bullets=[];
+  const mr=(visR&&visR.realCount90d!=null)?visR.realCount90d:sg.mediaReal90d;
+  if(mr===0) bullets.push('<b>Zero earned media coverage in 90 days'+(visR&&visR.wireCount90d?' — only their own press releases ('+visR.wireCount90d+')':'')+'.</b> The story exists; nobody is carrying it.');
+  else if(mr!=null&&mr<=2) bullets.push('<b>Only '+mr+' earned stor'+(mr===1?'y':'ies')+' in 90 days.</b> Media visibility is a solvable gap.');
   const anN=(anR&&anR.analystCount!=null)?anR.analystCount:sg.analysts;
   if(anN===0) bullets.push('<b>Zero sell-side coverage.</b> Nobody is telling this story to institutions — coverage sponsorship is the pitch.');
   else if(anN!=null&&anN<=2) bullets.push('<b>Only '+anN+' analyst'+(anN>1?'s':'')+' cover'+(anN>1?'':'s')+' the name.</b> One departure orphans the stock.');
