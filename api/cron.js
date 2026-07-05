@@ -72,17 +72,17 @@ ${rows}</table>
 
 module.exports = async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
-  const deadline = Date.now() + 48000;
+  const deadline = Date.now() + 105000; // inside the 120s maxDuration
   const base = baseUrl(req);
   const isCron = !!process.env.CRON_SECRET && (req.headers.authorization === "Bearer " + process.env.CRON_SECRET);
   try {
     // The scheduled run always hits a cold cache; the feed sweep can take
     // 20-30s (worse when EDGAR is flaky), so give it one deadline-aware retry.
     const feedP = (async () => {
-      try { return await jget(base + "/api/feed?days=7", 34000); }
+      try { return await jget(base + "/api/feed?days=7", 55000); }
       catch (e) {
-        const left = deadline - Date.now() - 12000; // keep time to score
-        if (left < 8000) throw e;
+        const left = deadline - Date.now() - 25000; // keep time to score
+        if (left < 10000) throw e;
         return jget(base + "/api/feed?days=7", left);
       }
     })();
