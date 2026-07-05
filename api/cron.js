@@ -76,8 +76,18 @@ module.exports = async (req, res) => {
   const base = baseUrl(req);
   const isCron = !!process.env.CRON_SECRET && (req.headers.authorization === "Bearer " + process.env.CRON_SECRET);
   try {
+    // The scheduled run always hits a cold cache; the feed sweep can take
+    // 20-30s (worse when EDGAR is flaky), so give it one deadline-aware retry.
+    const feedP = (async () => {
+      try { return await jget(base + "/api/feed?days=7", 34000); }
+      catch (e) {
+        const left = deadline - Date.now() - 12000; // keep time to score
+        if (left < 8000) throw e;
+        return jget(base + "/api/feed?days=7", left);
+      }
+    })();
     const [feed, scr] = await Promise.all([
-      jget(base + "/api/feed?days=7", 30000),
+      feedP,
       jget(base + "/api/screener?min=" + CAP_MIN + "&max=" + CAP_MAX, 25000).catch(() => ({ rows: [] })),
     ]);
     const capmap = {};
