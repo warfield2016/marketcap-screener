@@ -147,7 +147,9 @@ module.exports = async (req, res) => {
       emailed = er.ok;
     }
 
-    res.setHeader("Cache-Control", "s-maxage=21600, stale-while-revalidate=43200");
+    // Never cache: a cached hit would skip the function on the scheduled run
+    // and silently drop the email. One 30s compute per day is fine.
+    res.setHeader("Cache-Control", "no-store");
     return res.status(200).json({ ...digest, emailed, isCron, note: "GET = digest preview (cached). Scheduled runs with CRON_SECRET + RESEND_API_KEY + DIGEST_TO also email it." });
   } catch (e) { return res.status(502).json({ error: "cron failed", detail: String((e && e.message) || e) }); }
 };
