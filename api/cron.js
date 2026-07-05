@@ -29,20 +29,30 @@ async function jget(url, ms) {
   return r.json();
 }
 // Tier 2: Google Programmable Search (only when keyed).
+let CSE_STATUS = "";
 async function cse(q) {
   const key = process.env.GOOGLE_CSE_KEY, cx = process.env.GOOGLE_CSE_CX;
-  if (!key || !cx) return null;
+  if (!key || !cx) { CSE_STATUS = "no-key"; return null; }
   try {
     const u = "https://www.googleapis.com/customsearch/v1?key=" + key + "&cx=" + cx + "&num=5&q=" + encodeURIComponent(q);
     const r = await fetchT(u, {}, 8000);
-    if (!r.ok) return null;
+    if (!r.ok) { if (!CSE_STATUS) CSE_STATUS = "http " + r.status; return null; }
+    if (!CSE_STATUS) CSE_STATUS = "ok";
     const j = await r.json();
     return (j.items || []).map((it) => ({ title: it.title || "", link: it.link || "", snippet: it.snippet || "" }));
-  } catch (e) { return null; }
+  } catch (e) { if (!CSE_STATUS) CSE_STATUS = "error"; return null; }
+}
+// EDGAR names ("RenovoRx, Inc.") never appear verbatim on LinkedIn or news
+// pages — strip legal suffixes before querying.
+function cleanName(name) {
+  let s = String(name || "").trim();
+  for (let i = 0; i < 2; i++) s = s.replace(/[,]?\s+(incorporated|corporation|inc|corp|ltd|plc|co|company|limited|s\.?a\.?|n\.?v\.?|a\.?g\.?)\.?$/i, "");
+  return s.replace(/\s+\/[A-Z]{2}\/?$/, "").trim();
 }
 async function tier2(lead) {
   const out = {};
-  const items = await cse('"' + lead.company + '" "investor relations"');
+  const name = cleanName(lead.company);
+  const items = await cse('"' + name + '" "investor relations"');
   if (items) {
     for (const it of items) {
       const hay = (it.link + " " + it.snippet).toLowerCase();
@@ -50,7 +60,7 @@ async function tier2(lead) {
       if (hit) { out.irFirmWeb = hit; break; }
     }
   }
-  const li = await cse('site:linkedin.com/in "' + lead.company + '" CFO');
+  const li = await cse('site:linkedin.com/in "' + name + '" CFO');
   if (li && li[0] && /linkedin\.com\/in\//.test(li[0].link)) out.cfoLinkedin = li[0].link;
   return out;
 }
@@ -72,6 +82,7 @@ ${rows}</table>
 
 module.exports = async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
+  CSE_STATUS = ""; // per-invocation diagnostic (module state survives warm starts)
   const deadline = Date.now() + 105000; // inside the 120s maxDuration
   const base = baseUrl(req);
   const isCron = !!process.env.CRON_SECRET && (req.headers.authorization === "Bearer " + process.env.CRON_SECRET);
@@ -137,7 +148,7 @@ module.exports = async (req, res) => {
       date: new Date().toISOString().slice(0, 10),
       window: feed.startdt + " → " + feed.enddt,
       eventsInBand: (feed.events || []).filter((e) => e.ticker && capmap[e.ticker]).length,
-      eventsTotal: feed.count, scored: leads.length, tier2Ran,
+      eventsTotal: feed.count, scored: leads.length, tier2Ran, tier2Status: CSE_STATUS || null,
       leads: top,
     };
 
