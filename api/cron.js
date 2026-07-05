@@ -90,6 +90,18 @@ ${rows}</table>
 module.exports = async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   CSE_STATUS = ""; // per-invocation diagnostic (module state survives warm starts)
+  // ?csetest=1 — one probe query + a safe fingerprint of the stored key
+  // (length + edges only) to diagnose masked/mistyped env values.
+  if ((req.query || {}).csetest) {
+    const k = process.env.GOOGLE_CSE_KEY || "", cx = process.env.GOOGLE_CSE_CX || "";
+    const items = await cse("test");
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(200).json({
+      cseStatus: CSE_STATUS, gotItems: Array.isArray(items) ? items.length : null,
+      keyLen: k.length, keyStart: k.slice(0, 6), keyEnd: k.slice(-3),
+      keyCharsetOk: /^[A-Za-z0-9_-]*$/.test(k), cxLen: cx.length, cx: cx,
+    });
+  }
   const deadline = Date.now() + 105000; // inside the 120s maxDuration
   const base = baseUrl(req);
   const isCron = !!process.env.CRON_SECRET && (req.headers.authorization === "Bearer " + process.env.CRON_SECRET);
