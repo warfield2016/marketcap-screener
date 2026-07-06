@@ -56,6 +56,10 @@ preview). Optional env vars unlock more:
 ## Run locally
 `node dev-server.js` → http://localhost:3210 (no Vercel CLI needed).
 
+## Documentation
+Full usage guide — every page, endpoint, the scoring model, and
+recommended workflows: [USAGE.md](USAGE.md)
+
 ## Deploy
 Vercel: `vercel deploy --prod` from this folder, or connect the repo to
 Vercel's Git integration for auto-deploy on push.
