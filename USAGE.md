@@ -127,43 +127,59 @@ Click **"Load deep data"** for the full brief:
 ## 2. The scoring model (`api/signals.js`)
 
 ```
-score = round( NEED (0–100) × ABILITY (0.3–1.25) ),  capped at 100
+score = round( NEED (0-100) x ABILITY (0.3-1.25) ),  capped at 100
+NEED  = VISIBILITY theme (capped at 40) + TRIGGER theme (capped at 60)
 ```
 
-**NEED — "how badly do they need visibility?"**
+Two themes, because visibility signals (coverage, ownership, volume,
+media) all measure one slow-moving "small and ignored" factor, while
+triggers are time-sensitive events - capping each prevents a statically
+obscure company from outranking a fresh trigger.
+
+**VISIBILITY theme (max 40) - "how invisible are they?"**
 
 | Signal | Points |
 |---|---|
-| Zero sell-side coverage | +16 |
-| Newly public ≤18 months (+7 if <3 years) | +14 |
-| Institutional ownership <10% (+7 if <25%) | +12 |
-| Dollar volume <$250K/day (+6 if <$1M) | +12 |
-| Listing deficiency 8-K 3.01 (24mo) | +12 |
-| Officer/board change <6mo (+5 if <12mo) | +10 |
-| Thin coverage (1–2 analysts) | +9 |
-| Live registration S-1/S-3 (18mo) | +8 |
-| No earned media coverage in 90d (+4 if ≤2 stories) | +8 |
-| Late filing NT | +5 |
-| Serial ATM takedowns (≥3 months in 12) | +4 |
-| Reverse split (uplist/compliance prep) | +4 |
-| Going concern **with** live shelf (must build demand) | +4 |
-| Auditor change / Restatement | +3 each |
-| Leadership churn (≥4 changes/24mo) | +3 |
+| Zero sell-side coverage (thin 1-2 analysts: +8) | +14 |
+| Newly public <=18 months (<3 years: +6) | +12 |
+| Institutional ownership <10% (<25%: +5) | +9 |
+| Dollar volume <$250K/day (<$1M: +4) | +8 |
+| No earned media in 90d (<=2 stories: +3) | +6 |
 
-**ABILITY — "can they fund an $8–15k/mo retainer?"**
-- Base from cash: ≥$20M → 1.1 · ≥$5M → 1.0 · $2–5M → 0.8 · <$2M → 0.5 ·
-  unknown → 0.9 · non-USD reporter → 0.9 (unconverted)
-- Raise closed in last 270 days → +0.15 ("money in the bank")
-- Live S-3/F-3 shelf → +0.05
-- Runway <6mo with **no** financing path → ×0.55
-- Going concern with **no** financing path → ×0.7
+**TRIGGER theme (max 60) - each decays linearly with age** (365-day
+horizon; the deficiency decays along its own 180-day compliance clock):
+
+| Trigger | Base points |
+|---|---|
+| Listing deficiency 8-K 3.01 | 12 |
+| **New CEO/CFO appointed** - the 5.02 filing text is fetched and classified; director-only changes (71% of all 5.02s) score zero | 10 |
+| CEO/CFO departure (successor incoming) | 7 |
+| Live registration S-1/S-3 | 8 |
+| Late filing NT | 5 |
+| Reverse split / Serial ATM (424B5 only) / Going-concern+shelf | 4 each |
+| Auditor change / Restatement / churn >=5 | 3 each |
+
+**ABILITY - "can they fund an $8-15k/mo retainer?"**
+- Base from cash: >=$20M -> 1.1 / >=$5M -> 1.0 / $2-5M -> 0.8 / <$2M ->
+  0.5 / unknown -> 0.9 / non-USD reporter -> 0.9 (unconverted)
+- Raise closed in 270d (424B4/B5 or 8-K 3.02 only - **resale 424B3s are
+  excluded**): raise dated AFTER the last balance sheet -> cash tier
+  floored at 1.0 **+0.15**; dated before it (proceeds already inside the
+  cash number) -> +0.05 only
+- Live S-3/F-3 shelf -> +0.05
+- Runway <6mo with no financing path -> x0.55; going concern with no
+  financing path -> x0.7
 
 **CAUTIONS** (flags, never fit points): going-concern doubt, toxic
-variable-conversion financing, dilution ≥100% YoY, runway <6mo, serial
-late filer, sub-$1 stock, stale financials (>15mo — delinquent/dark),
-shell risk, **paid-promotion footprint**.
+variable-conversion financing, dilution >=100% YoY, runway <6mo, serial
+late filer, sub-$1 stock, stale financials, shell risk, paid-promotion
+footprint, **resale registration 424B3 live (dilution overhang)**,
+**Form 25 notice** (often a warrant/class delisting - verify which
+security; the common may still be listed).
 
-**AVOID (score 0)**: bankruptcy 8-K 1.03, Form 25/15 deregistration.
+**AVOID (score 0)**: bankruptcy 8-K 1.03, Form 15 class deregistration
+(going dark), **pre-deal blank-check SPACs (SIC 6770)** - the lead moment
+is the de-SPAC, not before.
 
 Every input is auditable — the response includes the source URLs.
 

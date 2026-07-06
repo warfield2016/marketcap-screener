@@ -87,11 +87,13 @@ async function fts(cik10, q, forms, sinceDays) {
 function scanFilings(sub) {
   const rec = ((sub.filings || {}).recent) || {};
   const forms = rec.form || [], dates = rec.filingDate || [], items = rec.items || [];
+  const accs = rec.accessionNumber || [], docs = rec.primaryDocument || [];
   const out = {
     regCount18: 0, regLast: "", takedownMonths: new Set(), takedownLast: "",
-    raiseClosed270: "", deficiency: "", auditorChange: "", restatement: "",
-    officerChange: 0, officerChangeLast: "", charter503: "", lateFilings: 0, lateLast: "",
-    bankruptcy: "", dereg: "", split503: "",
+    raiseClosed270: "", resale424B3: "", deficiency: "", auditorChange: "", restatement: "",
+    officerChange: 0, officerChangeLast: "", officerChangeAcc: "", officerChangeDoc: "",
+    charter503: "", lateFilings: 0, lateLast: "",
+    bankruptcy: "", dereg: "", form25: "",
   };
   for (let i = 0; i < forms.length; i++) {
     const u = (forms[i] || "").toUpperCase(), d = dates[i] || "", it = items[i] || "";
@@ -99,20 +101,45 @@ function scanFilings(sub) {
     const age = daysAgo(d);
     if (age > 1100) continue;
     if (/^(S-1|S-3|F-1|F-3)$/.test(u) && age <= 550) { out.regCount18++; if (!out.regLast) out.regLast = d; }
-    if (/^424B\d/.test(u) && age <= 370) { out.takedownMonths.add(d.slice(0, 7)); if (!out.takedownLast) out.takedownLast = d; if (age <= 270 && !out.raiseClosed270) out.raiseClosed270 = d; }
+    // 424B4/B5 = priced deals (proceeds to the company). 424B3 = RESALE
+    // prospectus (someone else's shares, zero proceeds) — live mix is 554
+    // resales vs 367 real deals per month; treating them as raises
+    // fabricated the "money in the bank" ability boost.
+    if (/^424B[45]$/.test(u) && age <= 370) { if (!out.takedownLast) out.takedownLast = d; if (age <= 270 && !out.raiseClosed270) out.raiseClosed270 = d; }
+    if (/^424B5$/.test(u) && age <= 370) out.takedownMonths.add(d.slice(0, 7));
+    if (/^424B3$/.test(u) && age <= 270 && !out.resale424B3) out.resale424B3 = d;
     if (u === "8-K" && age <= 760) {
       if (it.includes("3.01") && !out.deficiency) out.deficiency = d;
       if (it.includes("4.01") && !out.auditorChange) out.auditorChange = d;
       if (it.includes("4.02") && !out.restatement) out.restatement = d;
       if (it.includes("5.03") && !out.charter503) out.charter503 = d;
-      if (it.includes("5.02")) { out.officerChange++; if (!out.officerChangeLast) out.officerChangeLast = d; }
+      if (it.includes("5.02")) { out.officerChange++; if (!out.officerChangeLast) { out.officerChangeLast = d; out.officerChangeAcc = accs[i] || ""; out.officerChangeDoc = docs[i] || ""; } }
       if (it.includes("3.02") && age <= 270 && !out.raiseClosed270) out.raiseClosed270 = d;
       if (it.includes("1.03") && !out.bankruptcy) out.bankruptcy = d;
     }
     if (/^NT /.test(u) && age <= 760) { out.lateFilings++; if (!out.lateLast) out.lateLast = d; }
-    if (/^(25|25-NSE|15-12B|15-12G)$/.test(u) && age <= 400 && !out.dereg) out.dereg = d;
+    // Only 15-12B/G (class deregistration = going dark) hard-disqualifies.
+    // Form 25/25-NSE fires for warrant delistings and exchange transfers by
+    // healthy companies (190 in 60 days observed) — caution, not a kill.
+    if (/^(15-12B|15-12G)$/.test(u) && age <= 400 && !out.dereg) out.dereg = d;
+    if (/^(25|25-NSE)$/.test(u) && age <= 400 && !out.form25) out.form25 = d;
   }
   return out;
+}
+// Classify the most recent 8-K 5.02 before scoring it: measured 71% are
+// director-only events (elections, retirements, comp) with no IR relevance.
+async function classify502(cikNum, acc, doc) {
+  if (!acc || !doc) return "unknown";
+  try {
+    const url = "https://www.sec.gov/Archives/edgar/data/" + cikNum + "/" + acc.replace(/-/g, "") + "/" + doc.split("/").pop();
+    const r = await fetchT(url, { headers: { "User-Agent": SEC_H["User-Agent"] } }, 8000);
+    if (!r.ok) return "unknown";
+    const t = (await r.text()).slice(0, 500000).replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/gi, " ").replace(/\s+/g, " ");
+    if (/(appoint|named|promot|hired|will serve as|has been elected as)[^.]{0,240}?(chief executive|chief financial|president|principal financial|principal executive|interim chief)/i.test(t)) return "cxo-hire";
+    if (/(resign|retir|depart|steps? down|separat|terminat)[^.]{0,240}?(chief executive|chief financial|president|principal financial|principal executive)/i.test(t)) return "cxo-exit";
+    if (/director/i.test(t)) return "director-only";
+    return "unknown";
+  } catch (e) { return "unknown"; }
 }
 // Live shelf: any S-3/F-3 (incl. /A) within ~3 years.
 function hasShelf(sub) {
@@ -244,6 +271,13 @@ module.exports = async (req, res) => {
     const shelf = hasShelf(sub);
     const goingConcern = !gc.error && gc.hit ? gc.date : null;
     const toxicFin = !toxic.error && toxic.hit ? toxic.date : null;
+    // Classify the latest 5.02 before letting it score (one extra SEC fetch).
+    const officer502 = (fl.officerChangeLast && daysAgo(fl.officerChangeLast) <= 400)
+      ? await classify502(parseInt(cik10, 10), fl.officerChangeAcc, fl.officerChangeDoc)
+      : null;
+    // Pre-deal blank-check SPACs (SIC 6770) score high on "small and ignored"
+    // but never buy IR — the lead moment is the de-SPAC, not before.
+    const isSpac = sic === 6770;
 
     // ---- Newly public ----
     const firstFiled = firstFilingDate(sub);
@@ -267,31 +301,45 @@ module.exports = async (req, res) => {
     if (instPct == null) dataGaps.push("institutional ownership unavailable");
     if (advDollars == null) dataGaps.push("dollar-volume unavailable");
 
-    // ---- NEED (0-100) ----
-    let need = 0; const matched = [];
-    const N = (pts, label) => { need += pts; matched.push(label + " (+" + pts + ")"); };
-    if (analysts === 0) N(16, "Zero sell-side coverage");
-    else if (analysts != null && analysts <= 2) N(9, "Thin coverage (" + analysts + " analysts)");
-    if (instPct != null && instPct < 10) N(12, "Institutional ownership <10% (" + instPct + "%)");
-    else if (instPct != null && instPct < 25) N(7, "Institutional ownership <25% (" + instPct + "%)");
-    if (advDollars != null && advDollars < 250000) N(12, "Dollar volume <$250K/day ($" + Math.round(advDollars / 1000) + "K)");
-    else if (advDollars != null && advDollars < 1000000) N(6, "Dollar volume <$1M/day");
-    if (publicDays != null && publicDays <= 540) N(14, "Newly public (~" + Math.round(publicDays / 30) + " mo)");
-    else if (publicDays != null && publicDays <= 1100) N(7, "Public <3 years");
-    if (fl.deficiency) N(12, "Listing deficiency 8-K 3.01 (" + fl.deficiency + ")");
-    if (fl.officerChangeLast && daysAgo(fl.officerChangeLast) <= 180) N(10, "Officer/board change <6mo (" + fl.officerChangeLast + ")");
-    else if (fl.officerChangeLast && daysAgo(fl.officerChangeLast) <= 365) N(5, "Officer/board change <12mo");
-    if (fl.regCount18 >= 1) N(8, "Live registration S-1/S-3 (" + (fl.regLast || "") + ")");
-    if (fl.takedownMonths.size >= 3) N(4, "Serial ATM/424B takedowns (" + fl.takedownMonths.size + " months)");
-    if (fl.lateFilings >= 1) N(5, "Late filing NT (" + fl.lateFilings + "x)");
-    if (fl.auditorChange) N(3, "Auditor change 8-K 4.01");
-    if (fl.restatement) N(3, "Restatement 8-K 4.02");
-    if (reverseSplit) N(4, "Reverse split — uplist/compliance prep");
-    if (fl.officerChange >= 4) N(3, "Leadership churn (" + fl.officerChange + " changes/24mo)");
-    if (goingConcern && shelf) N(4, "Going concern + live shelf — must build demand");
-    if (!media.error && media.real90 === 0) N(8, "No earned media coverage in 90d");
-    else if (!media.error && media.real90 <= 2) N(4, "Thin media coverage (" + media.real90 + " earned stories/90d)");
-    if (need > 100) need = 100;
+    // ---- NEED = VISIBILITY theme (cap 40) + TRIGGER theme (cap 60) ----
+    // Coverage/institutional/volume/media/newly-public all measure one latent
+    // "small and ignored" factor that is static for years; uncapped it was 48
+    // points and drowned out fresh triggers. Triggers now decay with age so
+    // "deficiency last Tuesday" outranks "obscure since 2022".
+    const matched = [];
+    let vis = 0, trig = 0;
+    const V = (pts, label) => { vis += pts; matched.push(label + " (+" + pts + ")"); };
+    const decayed = (base, dateStr, horizon) => { if (!dateStr) return 0; const f = 1 - daysAgo(dateStr) / horizon; return f > 0 ? Math.round(base * f * 10) / 10 : 0; };
+    const T = (base, dateStr, horizon, label) => { const p = decayed(base, dateStr, horizon); if (p >= 0.5) { trig += p; matched.push(label + " (+" + Math.round(p) + ")"); } };
+
+    if (analysts === 0) V(14, "Zero sell-side coverage");
+    else if (analysts != null && analysts <= 2) V(8, "Thin coverage (" + analysts + " analysts)");
+    if (instPct != null && instPct < 10) V(9, "Institutional ownership <10% (" + instPct + "%)");
+    else if (instPct != null && instPct < 25) V(5, "Institutional ownership <25% (" + instPct + "%)");
+    if (advDollars != null && advDollars < 250000) V(8, "Dollar volume <$250K/day ($" + Math.round(advDollars / 1000) + "K)");
+    else if (advDollars != null && advDollars < 1000000) V(4, "Dollar volume <$1M/day");
+    if (!media.error && media.real90 === 0) V(6, "No earned media coverage in 90d");
+    else if (!media.error && media.real90 <= 2) V(3, "Thin media coverage (" + media.real90 + " earned stories/90d)");
+    if (publicDays != null && publicDays <= 540) V(12, "Newly public (~" + Math.round(publicDays / 30) + " mo)");
+    else if (publicDays != null && publicDays <= 1100) V(6, "Public <3 years");
+    vis = Math.min(40, vis);
+
+    T(12, fl.deficiency, 180, "Listing deficiency 8-K 3.01 (" + fl.deficiency + ")"); // decays along its 180-day clock
+    if (officer502 === "cxo-hire") T(10, fl.officerChangeLast, 365, "New CEO/CFO appointed (8-K 5.02 " + fl.officerChangeLast + ")");
+    else if (officer502 === "cxo-exit") T(7, fl.officerChangeLast, 365, "CEO/CFO departure (8-K 5.02 " + fl.officerChangeLast + ") — successor incoming");
+    else if (officer502 === "unknown") T(3, fl.officerChangeLast, 365, "Officer 8-K 5.02 (unclassified)");
+    // director-only 5.02s score nothing — measured 71% of all 5.02s.
+    T(8, fl.regLast, 550, "Live registration S-1/S-3 (" + (fl.regLast || "") + ")");
+    if (fl.takedownMonths.size >= 3) T(4, fl.takedownLast, 365, "Serial ATM/424B5 takedowns (" + fl.takedownMonths.size + " months)");
+    if (fl.lateFilings >= 1) T(5, fl.lateLast, 365, "Late filing NT (" + fl.lateFilings + "x)");
+    T(3, fl.auditorChange, 365, "Auditor change 8-K 4.01");
+    T(3, fl.restatement, 365, "Restatement 8-K 4.02");
+    if (reverseSplit) { trig += 4; matched.push("Reverse split — uplist/compliance prep (+4)"); }
+    if (fl.officerChange >= 5) { trig += 3; matched.push("Leadership churn (" + fl.officerChange + " 5.02s/24mo) (+3)"); }
+    if (goingConcern && shelf) T(4, goingConcern, 520, "Going concern + live shelf — must build demand");
+    trig = Math.min(60, trig);
+
+    let need = Math.min(100, Math.round(vis + trig));
 
     // ---- ABILITY (0.3-1.25 multiplier) ----
     let ability; const abilityNotes = [];
@@ -303,7 +351,12 @@ module.exports = async (req, res) => {
     else if (cash >= 5e6) { ability = 1.0; abilityNotes.push("cash $" + (cash / 1e6).toFixed(1) + "M"); }
     else if (cash >= 2e6) { ability = 0.8; abilityNotes.push("cash only $" + (cash / 1e6).toFixed(1) + "M"); }
     else { ability = 0.5; abilityNotes.push("cash <$2M"); }
-    if (fl.raiseClosed270) { ability += 0.15; abilityNotes.push("raise closed " + fl.raiseClosed270 + " — money in the bank"); }
+    // Ordering matters: a raise AFTER the last balance-sheet date means the
+    // cash tier is stale-low (floor it, full boost); a raise BEFORE it is
+    // already inside the cash number (tiny boost only, no double count).
+    const raiseAfterBS = !!(fl.raiseClosed270 && cashF && fl.raiseClosed270 > cashF.end);
+    if (raiseAfterBS) { ability = Math.max(ability, 1.0) + 0.15; abilityNotes.push("raise closed " + fl.raiseClosed270 + " after last balance sheet — cash tier floored"); }
+    else if (fl.raiseClosed270) { ability += 0.05; abilityNotes.push("raise closed " + fl.raiseClosed270 + " (already reflected in cash)"); }
     if (shelf) { ability += 0.05; abilityNotes.push("live shelf (" + shelf + ")"); }
     if (runway != null && runway < 6 && !fl.raiseClosed270 && !shelf) { ability *= 0.55; abilityNotes.push("runway <6mo with no financing path"); }
     if (goingConcern && !fl.raiseClosed270 && !shelf) { ability *= 0.7; abilityNotes.push("going concern with no financing path"); }
@@ -320,12 +373,15 @@ module.exports = async (req, res) => {
     if (staleFinancials) cautions.push("Financials stale >15mo — delinquent or dark");
     if (preRevenue && (cash == null || cash < 2e6)) cautions.push("Pre-revenue with minimal cash — shell risk");
     if (media.promoHit) cautions.push("Paid-promotion footprint (" + media.promoHit + ") — check §17(b) history before pitching");
+    if (fl.resale424B3) cautions.push("Resale registration 424B3 live (" + fl.resale424B3 + ") — dilution overhang, not company proceeds");
+    if (fl.form25) cautions.push("Form 25 delisting notice (" + fl.form25 + ")" + (price != null ? " — common still shows a live price; likely a warrant/class delisting, verify which security" : " — verify which security class"));
     if (media.error) dataGaps.push("media-visibility check unavailable");
 
     // ---- Hard disqualifiers ----
     let score, tier;
     if (fl.bankruptcy) { score = 0; tier = "Avoid"; cautions.unshift("Bankruptcy 8-K 1.03 (" + fl.bankruptcy + ")"); }
-    else if (fl.dereg) { score = 0; tier = "Avoid"; cautions.unshift("Deregistration/delisting Form 25/15 (" + fl.dereg + ")"); }
+    else if (fl.dereg) { score = 0; tier = "Avoid"; cautions.unshift("Class deregistration Form 15 (" + fl.dereg + ") — going dark"); }
+    else if (isSpac) { score = 0; tier = "Avoid"; cautions.unshift("Blank-check SPAC (SIC 6770) — pre-deal SPACs don't buy IR; watch for the de-SPAC super 8-K (items 2.01+5.06)"); }
     else {
       score = Math.min(100, Math.round(need * ability));
       tier = score >= 60 ? "Hot" : score >= 40 ? "Warm" : score >= 22 ? "Watch" : "Low";
@@ -333,7 +389,8 @@ module.exports = async (req, res) => {
 
     res.setHeader("Cache-Control", partial ? "no-store" : "s-maxage=3600, stale-while-revalidate=21600");
     return res.status(200).json({
-      ticker, cik: cik10, score, tier, need, ability, abilityNotes, matched, cautions,
+      ticker, cik: cik10, score, tier, need, needVisibility: vis, needTriggers: +trig.toFixed(1),
+      ability, abilityNotes, matched, cautions,
       partial, dataGaps,
       signals: {
         analysts, institutionalPct: instPct, advDollars, avgVolume: avgVol, price,
@@ -347,8 +404,10 @@ module.exports = async (req, res) => {
         deficiency8K301: fl.deficiency || null, restatement8K402: fl.restatement || null,
         auditorChange8K401: fl.auditorChange || null,
         officerChanges24mo: fl.officerChange, lastOfficerChange: fl.officerChangeLast || null,
+        officer502Class: officer502,
+        resale424B3: fl.resale424B3 || null, form25: fl.form25 || null,
         lateFilings24mo: fl.lateFilings, bankruptcy8K103: fl.bankruptcy || null,
-        deregistration: fl.dereg || null,
+        deregistration: fl.dereg || null, isSpac,
         mediaReal90d: media.error ? null : media.real90,
         mediaPromo: media.promoHit || null,
       },

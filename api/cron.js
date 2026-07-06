@@ -23,6 +23,67 @@ function baseUrl(req) {
   if (/^localhost|^127\./.test(host)) return "http://" + host;
   return "https://" + (process.env.VERCEL_PROJECT_PRODUCTION_URL || host || "marketcap-screener-web.vercel.app");
 }
+// FINRA consolidated short interest: whole-market ADV + short in ~2 calls.
+// The default query returns the OLDEST partition — must pin settlementDate.
+async function finraBulk() {
+  const base = "https://api.finra.org";
+  const pr = await fetchT(base + "/partitions/group/otcMarket/name/consolidatedShortInterest", { headers: { Accept: "application/json" } }, 15000);
+  if (!pr.ok) throw new Error("finra partitions HTTP " + pr.status);
+  const pj = await pr.json();
+  let latest = "";
+  for (const p of (pj.availablePartitions || pj.partitions || [])) {
+    const v = Array.isArray(p.partitions) ? p.partitions[0] : (p.partitionFields || {}).settlementDate || p.settlementDate || "";
+    if (v > latest) latest = v;
+  }
+  if (!latest) throw new Error("finra: no partitions found");
+  // FINRA clamps responses at 5,000 rows — paginate with offset.
+  const rows = [];
+  for (let offset = 0; offset < 40000; offset += 5000) {
+    const dr = await fetchT(base + "/data/group/otcMarket/name/consolidatedShortInterest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ limit: 5000, offset, fields: ["symbolCode", "currentShortPositionQuantity", "averageDailyVolumeQuantity", "daysToCoverQuantity"], compareFilters: [{ fieldName: "settlementDate", fieldValue: latest, compareType: "EQUAL" }] }),
+    }, 30000);
+    if (!dr.ok) { if (offset === 0) throw new Error("finra data HTTP " + dr.status); break; }
+    const page = await dr.json();
+    rows.push(...page);
+    if (!Array.isArray(page) || page.length < 5000) break;
+  }
+  return { settlementDate: latest, rows };
+}
+// Monthly universe snapshot: today's NASDAQ-sourced numbers (ADV, cap, price)
+// cannot be reconstructed retroactively — every month without a snapshot is
+// lost backtest ground truth. Uploaded to Vercel Blob when a store is
+// connected (BLOB_READ_WRITE_TOKEN); always returned in the response.
+async function buildSnapshot(scr, leads) {
+  const universe = (scr.rows || []).map((r) => ({ t: r.Symbol, c: r.MarketCap, p: r.LastSale, s: r.Sector, x: r.Exchange, ipo: r.IPOYear || "" }));
+  const byT = new Set(universe.map((u) => u.t));
+  let finra = null, finraNote = "";
+  try {
+    const f = await finraBulk();
+    finra = { settlementDate: f.settlementDate, rows: (f.rows || []).filter((r) => byT.has((r.symbolCode || "").toUpperCase())).map((r) => ({ t: r.symbolCode, adv: r.averageDailyVolumeQuantity, short: r.currentShortPositionQuantity, dtc: r.daysToCoverQuantity })) };
+  } catch (e) { finraNote = String((e && e.message) || e); }
+  return {
+    schema: 2, month: new Date().toISOString().slice(0, 7), generatedAt: new Date().toISOString(),
+    universeCount: universe.length, universe,
+    finra, finraNote: finraNote || undefined,
+    scoredLeads: leads,
+    note: "universe = NASDAQ screener band; finra = whole-market ADV/short joined to band; scoredLeads carry full signal vectors incl. analysts/instPct (not retroactively reconstructable)",
+  };
+}
+async function blobPut(pathname, body) {
+  const token = process.env.BLOB_READ_WRITE_TOKEN;
+  if (!token) return { stored: false, reason: "no BLOB_READ_WRITE_TOKEN (connect a Blob store in Vercel dashboard)" };
+  try {
+    const r = await fetchT("https://blob.vercel-storage.com/" + pathname, {
+      method: "PUT",
+      headers: { Authorization: "Bearer " + token, "x-api-version": "7", "content-type": "application/json", "x-add-random-suffix": "0" },
+      body,
+    }, 20000);
+    const j = await r.json().catch(() => ({}));
+    return { stored: r.ok, status: r.status, url: j.url || null };
+  } catch (e) { return { stored: false, reason: String((e && e.message) || e) }; }
+}
 async function jget(url, ms) {
   const r = await fetchT(url, {}, ms);
   if (!r.ok) throw new Error("HTTP " + r.status + " for " + url);
@@ -171,6 +232,15 @@ module.exports = async (req, res) => {
       leads: top,
     };
 
+    // Monthly universe snapshot: 1st of month on scheduled runs, or ?snapshot=1.
+    let snapshotResult;
+    if ((req.query || {}).snapshot || (isCron && new Date().getUTCDate() === 1)) {
+      const snap = await buildSnapshot(scr, leads);
+      const stored = await blobPut("snapshots/universe-" + snap.month + ".json", JSON.stringify(snap));
+      snapshotResult = { month: snap.month, universeCount: snap.universeCount, finraRows: snap.finra ? snap.finra.rows.length : 0, finraNote: snap.finraNote, blob: stored };
+      if ((req.query || {}).snapshot === "full") snapshotResult.payload = snap; // for manual archiving
+    }
+
     // Email only on authorized scheduled runs with a key configured.
     let emailed = false;
     if (isCron && process.env.RESEND_API_KEY && process.env.DIGEST_TO) {
@@ -193,6 +263,6 @@ module.exports = async (req, res) => {
     const authDebug = req.headers.authorization
       ? { headerLen: String(req.headers.authorization).length, expectedLen: process.env.CRON_SECRET ? ("Bearer " + process.env.CRON_SECRET).length : 0 }
       : undefined;
-    return res.status(200).json({ ...digest, emailed, isCron, authDebug, note: "GET = digest preview. Scheduled runs with CRON_SECRET + RESEND_API_KEY + DIGEST_TO also email it." });
+    return res.status(200).json({ ...digest, emailed, isCron, authDebug, snapshot: snapshotResult, note: "GET = digest preview. Scheduled runs with CRON_SECRET + RESEND_API_KEY + DIGEST_TO also email it; 1st-of-month runs also snapshot the universe." });
   } catch (e) { return res.status(502).json({ error: "cron failed", detail: String((e && e.message) || e) }); }
 };
