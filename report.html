@@ -331,6 +331,8 @@ function pitchPanel(s,anR,instR,irR,volR,visR){
   if(adv!=null&&adv<250000) bullets.push('<b>~$'+Math.round(adv/1000)+'K/day dollar volume.</b> Institutions need roughly $250K/day to build a position — liquidity locks them out today.');
   if(sg.publicSinceDays!=null&&sg.publicSinceDays<=540) bullets.push('<b>Public only ~'+Math.round(sg.publicSinceDays/30)+' months.</b> Post-IPO drift window: no coverage, no institutional following, first public-company earnings cycles.');
   if(sg.raiseClosed270d) bullets.push('<b>Closed a raise on '+esc(sg.raiseClosed270d)+'.</b> Cash for a program is in the bank — and new investors were promised a story.');
+  if(sg.effectNotice) bullets.push('<b>Registration declared effective '+esc(sg.effectNotice)+'.</b> They can price a raise at any moment — investor demand built now sets the terms.');
+  if(sg.babyShelf) bullets.push('<b>Baby-shelf constrained: public float $'+Math.round(sg.publicFloat/1e6)+'M, under the $75M cap.</b> S-3 raises are limited to one-third of float per year — IR-driven market-cap growth directly increases how much they can legally raise.');
   if(sg.shelfS3) bullets.push('<b>Live shelf (S-3, '+esc(sg.shelfS3)+').</b> The next takedown prices off visibility and liquidity built now.');
   if(sg.deficiency8K301) bullets.push('<b>Listing deficiency notice ('+esc(sg.deficiency8K301)+').</b> A 180-day clock the board is watching.');
   if(sg.lastOfficerChange) bullets.push('<b>Officer/board change '+esc(sg.lastOfficerChange)+'.</b> If it was the CFO seat, the vendor review window is open.');

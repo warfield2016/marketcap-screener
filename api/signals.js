@@ -92,7 +92,7 @@ function scanFilings(sub) {
     regCount18: 0, regLast: "", takedownMonths: new Set(), takedownLast: "",
     raiseClosed270: "", resale424B3: "", deficiency: "", auditorChange: "", restatement: "",
     officerChange: 0, officerChangeLast: "", officerChangeAcc: "", officerChangeDoc: "",
-    charter503: "", lateFilings: 0, lateLast: "",
+    charter503: "", lateFilings: 0, lateLast: "", effectLast: "",
     bankruptcy: "", dereg: "", form25: "",
   };
   for (let i = 0; i < forms.length; i++) {
@@ -117,6 +117,9 @@ function scanFilings(sub) {
       if (it.includes("3.02") && age <= 270 && !out.raiseClosed270) out.raiseClosed270 = d;
       if (it.includes("1.03") && !out.bankruptcy) out.bankruptcy = d;
     }
+    // EFFECT = SEC declared a registration effective: the company can now
+    // legally raise — the 0-45 day window after is peak "needs demand" time.
+    if (u === "EFFECT" && age <= 400 && !out.effectLast) out.effectLast = d;
     if (/^NT /.test(u) && age <= 760) { out.lateFilings++; if (!out.lateLast) out.lateLast = d; }
     // Only 15-12B/G (class deregistration = going dark) hard-disqualifies.
     // Form 25/25-NSE fires for warrant delistings and exchange transfers by
@@ -162,6 +165,36 @@ function firstFilingDate(sub) {
 }
 async function nasdaqJson(url) {
   try { const r = await fetchT(url, { headers: NH }, 7000); if (!r.ok) return null; return await r.json(); } catch (e) { return null; }
+}
+// Public float (dei:EntityPublicFloat) for ~4,700 filers, merged from the
+// last four quarterly XBRL frames (annual 10-K cover fact — the fat frame
+// is Q2, when Dec-FYE companies measure float). Cached across warm starts.
+// Float <$75M = "baby shelf": S-3 raises capped at 1/3 of float per year,
+// so IR-driven market-cap growth literally raises legal raise capacity.
+let FLOATMAP = null;
+async function floatMap() {
+  if (FLOATMAP) return FLOATMAP;
+  const now = new Date();
+  const quarters = [];
+  // Walk back 6 quarters: the fat frame is always a Q2 instant (Dec-FYE
+  // companies measure float June 30), which 4 quarters can miss.
+  for (let i = 1; i <= 6; i++) {
+    const q = Math.floor(now.getUTCMonth() / 3) + 1 - i;
+    const y = now.getUTCFullYear() + Math.floor((q - 1) / 4);
+    const qq = ((q - 1) % 4 + 4) % 4 + 1;
+    quarters.push("CY" + y + "Q" + qq + "I");
+  }
+  const m = {};
+  for (const q of quarters.reverse()) { // oldest first so newer quarters overwrite
+    try {
+      const r = await fetchT("https://data.sec.gov/api/xbrl/frames/dei/EntityPublicFloat/USD/" + q + ".json", { headers: SEC_H }, 9000);
+      if (!r.ok) continue;
+      const j = await r.json();
+      for (const p of j.data || []) if (p.val != null) m[p.cik] = { val: p.val, end: p.end };
+    } catch (e) { /* best effort */ }
+  }
+  FLOATMAP = m;
+  return m;
 }
 // Media visibility via Google News RSS (keyless, best-effort). Classifies
 // earned coverage vs newswire self-publishing vs auto-generated quote pages,
@@ -226,6 +259,9 @@ module.exports = async (req, res) => {
       hintPrice ? Promise.resolve(null) : nasdaqJson("https://api.nasdaq.com/api/quote/" + nasdaqSym(ticker) + "/info?assetclass=stocks"),
     ]);
     const media = await mediaCheck(sub.name || ticker, ticker);
+    const floats = await floatMap().catch(() => ({}));
+    const pf = floats[parseInt(cik10, 10)] || null;
+    const publicFloat = pf ? pf.val : null;
     const partial = !!(gc.error || toxic.error);
     const dataGaps = [];
     if (gc.error) dataGaps.push("going-concern check failed (EDGAR search unavailable)");
@@ -337,6 +373,7 @@ module.exports = async (req, res) => {
     if (reverseSplit) { trig += 4; matched.push("Reverse split — uplist/compliance prep (+4)"); }
     if (fl.officerChange >= 5) { trig += 3; matched.push("Leadership churn (" + fl.officerChange + " 5.02s/24mo) (+3)"); }
     if (goingConcern && shelf) T(4, goingConcern, 520, "Going concern + live shelf — must build demand");
+    if (fl.effectLast) T(6, fl.effectLast, 180, "Registration declared effective (EFFECT " + fl.effectLast + ")");
     trig = Math.min(60, trig);
 
     // Interaction terms (evidence-backed pairs; each gated on both parts):
@@ -348,6 +385,9 @@ module.exports = async (req, res) => {
       I(8, "Zero coverage + real revenue ($" + (revF.v / 1e6).toFixed(0) + "M) — coverable story");
     if (fl.raiseClosed270 && !media.error && media.real90 === 0)
       I(6, "Raise closed + zero earned media — money and silence");
+    const babyShelf = !!(publicFloat != null && publicFloat < 75e6 && shelf);
+    if (babyShelf)
+      I(8, "Baby shelf: float $" + (publicFloat / 1e6).toFixed(0) + "M <$75M + live S-3 — cap growth raises legal raise capacity");
 
     let need = Math.min(100, Math.round(vis + trig + inter));
 
@@ -376,6 +416,7 @@ module.exports = async (req, res) => {
     const famFinancing = Math.max(
       kRaise(dsince(fl.raiseClosed270)),
       kPlateau(dsince(fl.regLast), 180, 120),
+      kPlateau(dsince(fl.effectLast), 45, 45), // EFFECT: can legally raise NOW
       0.8 * kPlateau(dsince(fl.takedownLast), 90, 90),
       goingConcern && shelf ? 0.7 * kPlateau(dsince(goingConcern), 180, 180) : 0
     );
@@ -450,7 +491,8 @@ module.exports = async (req, res) => {
         runwayMonths: runway, cash, preRevenue, staleFinancials,
         registrations18mo: fl.regCount18, lastRegistration: fl.regLast || null,
         takedownMonths12mo: fl.takedownMonths.size, raiseClosed270d: fl.raiseClosed270 || null,
-        shelfS3: shelf || null,
+        shelfS3: shelf || null, effectNotice: fl.effectLast || null,
+        publicFloat, babyShelf,
         dilutionYoYpct: dilutionYoY, reverseSplit, sharesOutstanding: sharesLatest,
         deficiency8K301: fl.deficiency || null, restatement8K402: fl.restatement || null,
         auditorChange8K401: fl.auditorChange || null,

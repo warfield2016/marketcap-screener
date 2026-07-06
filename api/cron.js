@@ -23,6 +23,26 @@ function baseUrl(req) {
   if (/^localhost|^127\./.test(host)) return "http://" + host;
   return "https://" + (process.env.VERCEL_PROJECT_PRODUCTION_URL || host || "marketcap-screener-web.vercel.app");
 }
+const NH = { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/124 Safari/537.36", "Accept": "application/json", "Origin": "https://www.nasdaq.com", "Referer": "https://www.nasdaq.com/" };
+// Earnings-date proximity: CEOs/CFOs are unreachable in the 2-3 weeks
+// before results and most receptive 1-2 weeks after — annotate the leads
+// so outreach lands in the right window.
+async function earningsMap(deadline) {
+  const map = {};
+  for (let o = -10; o <= 14; o++) {
+    if (Date.now() > deadline) break;
+    const d = new Date(Date.now() + o * 86400000);
+    if (d.getUTCDay() === 0 || d.getUTCDay() === 6) continue;
+    const day = d.toISOString().slice(0, 10);
+    try {
+      const r = await fetchT("https://api.nasdaq.com/api/calendar/earnings?date=" + day, { headers: NH }, 6000);
+      if (!r.ok) continue;
+      const j = await r.json();
+      for (const row of (((j.data || {}).rows) || [])) { const s = (row.symbol || "").toUpperCase(); if (s) map[s] = day; }
+    } catch (e) { /* best effort */ }
+  }
+  return map;
+}
 // FINRA consolidated short interest: whole-market ADV + short in ~2 calls.
 // The default query returns the OLDEST partition — must pin settlementDate.
 async function finraBulk() {
@@ -138,7 +158,7 @@ function digestHtml(d, base) {
     `<td style="padding:6px 10px"><a href="${base}/report.html?t=${encodeURIComponent(l.ticker)}"><b>${l.ticker}</b></a> ${l.company}</td>` +
     `<td style="padding:6px 10px;text-align:center;color:${l.tier === "Hot" ? "#dc2626" : "#ea580c"};font-weight:700">${l.score}</td>` +
     `<td style="padding:6px 10px">${l.bucket}</td>` +
-    `<td style="padding:6px 10px;font-size:12px;color:#475569">${l.why}${l.cautions.length ? "<br>⚠ " + l.cautions.slice(0, 2).join("; ") : ""}${l.irFirmWeb ? "<br>incumbent (web): " + l.irFirmWeb : ""}${l.cfoLinkedin ? ` · <a href="${l.cfoLinkedin}">CFO LinkedIn</a>` : ""}</td></tr>`).join("");
+    `<td style="padding:6px 10px;font-size:12px;color:#475569">${l.why}${l.cautions.length ? "<br>⚠ " + l.cautions.slice(0, 2).join("; ") : ""}${l.earnings ? "<br>📅 " + l.earnings.phase : ""}${l.irFirmWeb ? "<br>incumbent (web): " + l.irFirmWeb : ""}${l.cfoLinkedin ? ` · <a href="${l.cfoLinkedin}">CFO LinkedIn</a>` : ""}</td></tr>`).join("");
   return `<div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:720px">
 <h2 style="margin:0 0 4px">IR lead brief — ${d.date}</h2>
 <p style="color:#64748b;margin:0 0 14px">${d.eventsInBand} trigger events in the $${CAP_MIN}–${CAP_MAX}M band this week (${d.window}). Top scored leads:</p>
@@ -213,6 +233,15 @@ module.exports = async (req, res) => {
     await Promise.all([worker(), worker(), worker()]);
     leads.sort((a, b) => (b.score || 0) - (a.score || 0));
     const top = leads.slice(0, 10);
+
+    // Earnings-window annotation for the top leads (outreach timing).
+    const em = await earningsMap(deadline).catch(() => ({}));
+    for (const l of top) {
+      const d = em[l.ticker];
+      if (!d) continue;
+      const inDays = Math.round((Date.parse(d) - Date.now()) / 86400000);
+      l.earnings = { date: d, inDays, phase: inDays > 2 ? "pre-print quiet — call after " + d : inDays >= -1 ? "reporting now" : "post-print window (reported " + d + ")" };
+    }
 
     // Tier 2 web-SERP enrichment on the top 5 (keyed, ~10 queries/day max).
     let tier2Ran = false;

@@ -144,7 +144,13 @@ windows are open ("financing (78%), compliance clock (100%)").
 
 **INTERACTIONS** (each needs both halves): deficiency + >=$5M cash ("can
 afford the cure") +8; zero coverage + >=$10M revenue ("coverable story")
-+8; raise closed + zero earned media ("money and silence") +6.
++8; raise closed + zero earned media ("money and silence") +6; **baby
+shelf** (public float <$75M + live S-3: raises legally capped at 1/3 of
+float per year, so IR-driven cap growth increases raise capacity) +8.
+
+The daily digest also annotates each lead's **earnings window** (from the
+NASDAQ earnings calendar): "post-print window" = call now, "pre-print
+quiet" = wait until after the report.
 
 Two themes, because visibility signals (coverage, ownership, volume,
 media) all measure one slow-moving "small and ignored" factor, while
@@ -171,6 +177,7 @@ horizon; the deficiency decays along its own 180-day compliance clock):
 | CEO/CFO departure (successor incoming) | 7 |
 | Live registration S-1/S-3 | 8 |
 | Late filing NT | 5 |
+| Registration declared EFFECTIVE (can legally raise now) | 6 |
 | Reverse split / Serial ATM (424B5 only) / Going-concern+shelf | 4 each |
 | Auditor change / Restatement / churn >=5 | 3 each |
 
