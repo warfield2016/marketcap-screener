@@ -127,9 +127,24 @@ Click **"Load deep data"** for the full brief:
 ## 2. The scoring model (`api/signals.js`)
 
 ```
-score = round( NEED (0-100) x ABILITY (0.3-1.25) ),  capped at 100
-NEED  = VISIBILITY theme (capped at 40) + TRIGGER theme (capped at 60)
+score = round( NEED (0-100) x ABILITY (0.3-1.25) x TIMING (0.6-1.25) )
+NEED  = VISIBILITY (cap 40) + TRIGGERS (cap 60) + INTERACTIONS
 ```
+
+**TIMING - "is the buying window open THIS week?"** Each trigger has a
+receptivity kernel that ramps up (a day-old CFO is onboarding, not
+buying), plateaus through the receptive window, then decays:
+raise = 7-90 days; new CEO/CFO = days 30-120 (the classic vendor-review
+window); deficiency = a countdown to its 180-day deadline (full value
+first 60 days); market debut = days 30-180 (post-IPO quiet period first).
+Correlated triggers combine by MAX within a family (one financing event =
+one window: raise/S-1/ATM/shelf), families combine noisy-or, and the 0.6
+floor keeps chronic-need companies visible. The report shows which
+windows are open ("financing (78%), compliance clock (100%)").
+
+**INTERACTIONS** (each needs both halves): deficiency + >=$5M cash ("can
+afford the cure") +8; zero coverage + >=$10M revenue ("coverable story")
++8; raise closed + zero earned media ("money and silence") +6.
 
 Two themes, because visibility signals (coverage, ownership, volume,
 media) all measure one slow-moving "small and ignored" factor, while

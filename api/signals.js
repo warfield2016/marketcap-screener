@@ -339,7 +339,56 @@ module.exports = async (req, res) => {
     if (goingConcern && shelf) T(4, goingConcern, 520, "Going concern + live shelf — must build demand");
     trig = Math.min(60, trig);
 
-    let need = Math.min(100, Math.round(vis + trig));
+    // Interaction terms (evidence-backed pairs; each gated on both parts):
+    let inter = 0;
+    const I = (pts, label) => { inter += pts; matched.push(label + " (+" + pts + ")"); };
+    if (fl.deficiency && daysAgo(fl.deficiency) <= 270 && cash != null && cashUnit === "USD" && cash >= 5e6)
+      I(8, "Deficiency + $" + (cash / 1e6).toFixed(0) + "M cash — can afford the cure");
+    if (analysts === 0 && revF && revF.v != null && revF.unit === "USD" && revF.v >= 10e6)
+      I(8, "Zero coverage + real revenue ($" + (revF.v / 1e6).toFixed(0) + "M) — coverable story");
+    if (fl.raiseClosed270 && !media.error && media.real90 === 0)
+      I(6, "Raise closed + zero earned media — money and silence");
+
+    let need = Math.min(100, Math.round(vis + trig + inter));
+
+    // ---- TIMING (0.6–1.25): receptivity kernels, combined family-wise ----
+    // Points measure HOW MUCH happened; timing measures WHETHER THE BUYING
+    // WINDOW IS OPEN NOW. Kernels ramp up (a day-old CFO is onboarding, not
+    // buying), plateau through the receptive window, then decay. Correlated
+    // triggers combine by MAX within a family (one financing event = one
+    // window); families combine noisy-or; floor 0.6 keeps chronic-need
+    // companies visible.
+    const dsince = (d) => (d ? daysAgo(d) : null);
+    const kRaise = (t) => (t == null ? 0 : t < 7 ? 0.5 : t <= 90 ? 1 : Math.pow(2, -(t - 90) / 90));
+    const kOfficer = (t, kind) => {
+      if (t == null || !kind || kind === "director-only") return 0;
+      const base = t < 30 ? t / 30 : t <= 120 ? 1 : Math.pow(2, -(t - 120) / 60);
+      return kind === "cxo-exit" ? base * 0.7 : kind === "unknown" ? base * 0.4 : base;
+    };
+    const kDeficiency = (t) => {
+      if (t == null) return 0;
+      const deadline = reverseSplit ? 360 : 180; // second 180d window usually needs the split done
+      if (t > deadline) return 0;
+      return t <= 60 ? 1 : 1 - 0.75 * ((t - 60) / (deadline - 60)); // countdown, not decay
+    };
+    const kDebut = (t) => (t == null ? 0 : t < 30 ? 0.4 : t <= 180 ? 1 : Math.pow(2, -(t - 180) / 180));
+    const kPlateau = (t, plateau, half) => (t == null ? 0 : t <= plateau ? 1 : Math.pow(2, -(t - plateau) / half));
+    const famFinancing = Math.max(
+      kRaise(dsince(fl.raiseClosed270)),
+      kPlateau(dsince(fl.regLast), 180, 120),
+      0.8 * kPlateau(dsince(fl.takedownLast), 90, 90),
+      goingConcern && shelf ? 0.7 * kPlateau(dsince(goingConcern), 180, 180) : 0
+    );
+    const famGovernance = kOfficer(dsince(fl.officerChangeLast), officer502);
+    const famCompliance = Math.max(
+      kDeficiency(dsince(fl.deficiency)),
+      0.6 * kPlateau(dsince(fl.lateLast), 90, 90),
+      0.5 * kPlateau(dsince(fl.auditorChange), 90, 90),
+      0.5 * kPlateau(dsince(fl.restatement), 90, 90)
+    );
+    const famDebut = kDebut(publicDays);
+    const windowOpen = 1 - (1 - famFinancing) * (1 - famGovernance) * (1 - famCompliance) * (1 - famDebut);
+    const timing = +(0.6 + 0.65 * windowOpen).toFixed(2);
 
     // ---- ABILITY (0.3-1.25 multiplier) ----
     let ability; const abilityNotes = [];
@@ -383,14 +432,16 @@ module.exports = async (req, res) => {
     else if (fl.dereg) { score = 0; tier = "Avoid"; cautions.unshift("Class deregistration Form 15 (" + fl.dereg + ") — going dark"); }
     else if (isSpac) { score = 0; tier = "Avoid"; cautions.unshift("Blank-check SPAC (SIC 6770) — pre-deal SPACs don't buy IR; watch for the de-SPAC super 8-K (items 2.01+5.06)"); }
     else {
-      score = Math.min(100, Math.round(need * ability));
+      score = Math.min(100, Math.round(need * ability * timing));
       tier = score >= 60 ? "Hot" : score >= 40 ? "Warm" : score >= 22 ? "Watch" : "Low";
     }
 
     res.setHeader("Cache-Control", partial ? "no-store" : "s-maxage=3600, stale-while-revalidate=21600");
     return res.status(200).json({
-      ticker, cik: cik10, score, tier, need, needVisibility: vis, needTriggers: +trig.toFixed(1),
-      ability, abilityNotes, matched, cautions,
+      ticker, cik: cik10, score, tier, need, needVisibility: vis, needTriggers: +trig.toFixed(1), needInteractions: inter,
+      ability, abilityNotes,
+      timing, timingWindows: { financing: +famFinancing.toFixed(2), governance: +famGovernance.toFixed(2), compliance: +famCompliance.toFixed(2), marketDebut: +famDebut.toFixed(2) },
+      matched, cautions,
       partial, dataGaps,
       signals: {
         analysts, institutionalPct: instPct, advDollars, avgVolume: avgVol, price,
