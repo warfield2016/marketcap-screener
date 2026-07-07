@@ -119,6 +119,14 @@ Click **"Load deep data"** for the full brief:
   The Street, Proactive, etc. — a client-quality / §17(b) caution).
 - **Short interest**, **liabilities/cash/cost breakdowns**, **90-day
   volume & price chart**.
+- **Compare to sector peers** — pulls 5 same-sector, similar-cap peers
+  with their analyst counts and dollar volumes, plus the auto-generated
+  talking point ("median peer trades $1.2M/day vs your $85K - 14x your
+  liquidity. That gap is the pitch.")
+- **Draft outreach email** — assembles a 3-line first-touch email from the
+  pitch angles, addressed to the CFO/CEO found in filings, with copy and
+  mailto buttons. Draft-only: you send from your own client (CAN-SPAM:
+  real headers, physical address, honored opt-outs are on the sender).
 - **Download PDF** (print) / **Download CSV** — the whole brief flattens
   into one CSV, formula-injection-safe.
 
@@ -256,6 +264,7 @@ Scheduled runs (Vercel cron, daily 11:00 UTC) authenticate with
 |---|---|
 | `CRON_SECRET` | Authenticates scheduled runs (set) |
 | `RESEND_API_KEY`, `DIGEST_TO`, `DIGEST_FROM` | Email delivery of the daily brief |
+| `SLACK_WEBHOOK_URL` | Posts the daily brief to a Slack channel (Incoming Webhook) |
 | `GOOGLE_CSE_KEY`, `GOOGLE_CSE_CX` | Tier-2 web checks on top 5 leads: incumbent-IR detection beyond EDGAR + CFO LinkedIn lookup (~10 of the 100 free queries/day) |
 
 ---

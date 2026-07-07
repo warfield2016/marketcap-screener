@@ -12,6 +12,7 @@
 //   DIGEST_FROM      sender (default onboarding@resend.dev — Resend sandbox)
 //   GOOGLE_CSE_KEY / GOOGLE_CSE_CX   Google Programmable Search (100/day free)
 //                    enables Tier-2: web IR-firm detection + CFO LinkedIn lookup
+//   SLACK_WEBHOOK_URL  Slack Incoming Webhook — posts the brief to a channel
 async function fetchT(url, opts, ms) { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms || 20000); try { return await fetch(url, Object.assign({ signal: c.signal }, opts || {})); } finally { clearTimeout(t); } }
 
 const CAP_MIN = 10, CAP_MAX = 500; // $M band for the digest
@@ -270,6 +271,25 @@ module.exports = async (req, res) => {
       if ((req.query || {}).snapshot === "full") snapshotResult.payload = snap; // for manual archiving
     }
 
+    // Slack push on authorized scheduled runs (Incoming Webhook, free).
+    let slacked = false;
+    if (isCron && process.env.SLACK_WEBHOOK_URL) {
+      const blocks = [
+        { type: "header", text: { type: "plain_text", text: "IR lead brief — " + new Date().toISOString().slice(0, 10) } },
+        { type: "context", elements: [{ type: "mrkdwn", text: `${(feed.events || []).filter((e) => e.ticker && capmap[e.ticker]).length} in-band triggers this week · <https://${process.env.VERCEL_PROJECT_PRODUCTION_URL || "marketcap-screener-web.vercel.app"}/leads.html|open the feed>` }] },
+      ];
+      for (const l of top.slice(0, 8)) {
+        blocks.push({
+          type: "section",
+          text: { type: "mrkdwn", text: `*${l.ticker} · ${l.score} ${l.tier}* — ${l.bucket}\n${l.why.slice(0, 180)}${l.earnings ? "\n:calendar: " + l.earnings.phase : ""}${l.cautions.length ? "\n:warning: " + l.cautions[0] : ""}\n<https://${process.env.VERCEL_PROJECT_PRODUCTION_URL || "marketcap-screener-web.vercel.app"}/report.html?t=${encodeURIComponent(l.ticker)}|pre-call brief>` },
+        });
+      }
+      try {
+        const sr = await fetchT(process.env.SLACK_WEBHOOK_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ blocks }) }, 8000);
+        slacked = sr.ok;
+      } catch (e) { /* best effort */ }
+    }
+
     // Email only on authorized scheduled runs with a key configured.
     let emailed = false;
     if (isCron && process.env.RESEND_API_KEY && process.env.DIGEST_TO) {
@@ -292,6 +312,6 @@ module.exports = async (req, res) => {
     const authDebug = req.headers.authorization
       ? { headerLen: String(req.headers.authorization).length, expectedLen: process.env.CRON_SECRET ? ("Bearer " + process.env.CRON_SECRET).length : 0 }
       : undefined;
-    return res.status(200).json({ ...digest, emailed, isCron, authDebug, snapshot: snapshotResult, note: "GET = digest preview. Scheduled runs with CRON_SECRET + RESEND_API_KEY + DIGEST_TO also email it; 1st-of-month runs also snapshot the universe." });
+    return res.status(200).json({ ...digest, emailed, slacked, isCron, authDebug, snapshot: snapshotResult, note: "GET = digest preview. Scheduled runs with CRON_SECRET + RESEND_API_KEY + DIGEST_TO also email it; 1st-of-month runs also snapshot the universe." });
   } catch (e) { return res.status(502).json({ error: "cron failed", detail: String((e && e.message) || e) }); }
 };

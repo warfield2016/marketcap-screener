@@ -296,7 +296,16 @@ async function loadDeep(){
         ${tbl('Cash composition', finR.cash, 'SEC XBRL')}
         ${tbl('Operating costs (FY)', finR.operatingCosts, 'SEC XBRL','May not sum to total expenses.')}
       </div>${vol}
-      <div class="muted" style="font-size:11.5px;margin-top:10px">Breakdowns show the most recent value each item is tagged with in SEC XBRL; stale and untagged lines are hidden, so itemized rows may not sum to the total. Officer names come from Form 3/4/5 insider filings; analyst and institutional data from NASDAQ public pages; IR-firm detection scans press releases filed to EDGAR (partial coverage). Executive pay is parsed best-effort from the proxy. Not investment advice.</div></div>`;
+      <div class="muted" style="font-size:11.5px;margin-top:10px">Breakdowns show the most recent value each item is tagged with in SEC XBRL; stale and untagged lines are hidden, so itemized rows may not sum to the total. Officer names come from Form 3/4/5 insider filings; analyst and institutional data from NASDAQ public pages; IR-firm detection scans press releases filed to EDGAR (partial coverage). Executive pay is parsed best-effort from the proxy. Not investment advice.</div></div>
+      <div class="panel noprint">
+        <button id="loadPeers" class="ghost">Compare to sector peers</button>
+        <button id="draftEmail" class="ghost">Draft outreach email</button>
+        <span id="toolsStatus" class="status" style="margin-left:8px"></span>
+        <div id="peersOut"></div>
+        <div id="draftOut"></div>
+      </div>`;
+    $('#loadPeers').onclick=loadPeers;
+    $('#draftEmail').onclick=draftEmail;
     $('#deepStatus').textContent=''; const dp=btn.closest('.panel'); if(dp)dp.style.display='none'; else btn.style.display='none';
   }catch(e){ $('#deepStatus').innerHTML='<span class="err">'+esc(e.message||e)+'</span>'; btn.disabled=false; }
 }
@@ -356,6 +365,70 @@ function volChart(v){
     </svg>
     <div class="muted" style="font-size:12px;margin-top:4px">${esc(a)} to ${esc(b)} · avg volume ${v.avgVolume?(+v.avgVolume).toLocaleString():'—'}/day · price $${pmin.toFixed(2)}–$${pmax.toFixed(2)} · bars = volume, line = price</div>
   </div>`;
+}
+async function loadPeers(){
+  const d=CUR.d; if(!d)return;
+  const capRaw=+String((d.quote||{}).marketCap||'').replace(/[^0-9.]/g,''); if(!capRaw){$('#toolsStatus').textContent='No market cap available — cannot band peers.';return;}
+  const btn=$('#loadPeers'); btn.disabled=true; $('#toolsStatus').textContent='Finding sector peers and pulling their coverage + volume…';
+  try{
+    const minM=Math.max(5,Math.round(capRaw*0.35/1e6)), maxM=Math.max(minM+5,Math.round(capRaw*3/1e6));
+    const scr=await fetch('/api/screener?min='+minM+'&max='+maxM).then(r=>r.json());
+    const rows=scr.rows||[]; const me=rows.find(r=>r.Symbol===d.ticker);
+    let peers=rows.filter(r=>r.Symbol!==d.ticker&&(!me||r.Sector===me.Sector));
+    peers.sort((a,b)=>Math.abs(a.MarketCap-capRaw)-Math.abs(b.MarketCap-capRaw));
+    peers=peers.slice(0,5);
+    if(!peers.length){$('#toolsStatus').textContent='No same-sector peers found in the cap band.';btn.disabled=false;return;}
+    const data=await Promise.all(peers.map(async p=>{
+      const [an,vol]=await Promise.all([
+        fetch('/api/analysts?ticker='+encodeURIComponent(p.Symbol)).then(r=>r.json()).catch(()=>({})),
+        fetch('/api/volume?ticker='+encodeURIComponent(p.Symbol)).then(r=>r.json()).catch(()=>({}))
+      ]);
+      const price=+String(p.LastSale||'').replace(/[^0-9.]/g,'');
+      return {t:p.Symbol,name:p.Company,cap:p.MarketCap,analysts:an.analystCount,adv:(vol.avgVolume!=null&&price)?Math.round(vol.avgVolume*price):null};
+    }));
+    const sg=((CUR.deep||{}).sig||{}).signals||{};
+    const myAdv=sg.advDollars, myAn=(CUR.deep&&CUR.deep.an&&CUR.deep.an.analystCount!=null)?CUR.deep.an.analystCount:sg.analysts;
+    const advs=data.map(p=>p.adv).filter(v=>v!=null).sort((a,b)=>a-b);
+    const medAdv=advs.length?advs[Math.floor(advs.length/2)]:null;
+    const fmt=v=>v==null?'—':(v>=1e6?('$'+(v/1e6).toFixed(1)+'M'):('$'+Math.round(v/1000)+'K'));
+    $('#peersOut').innerHTML='<div class="sec" style="margin-top:10px"><h3>Sector peers ('+esc((me||{}).Sector||'nearest caps')+')</h3>'+
+      '<table style="width:100%;border-collapse:collapse;font-size:13px"><tr style="text-align:left;color:#64748b;font-size:11px;text-transform:uppercase"><th>Peer</th><th>Mkt cap</th><th>Analysts</th><th>$ volume/day</th></tr>'+
+      data.map(p=>'<tr><td style="padding:4px 8px 4px 0"><b>'+esc(p.t)+'</b> <span class="muted">'+esc((p.name||'').slice(0,34))+'</span></td><td>'+money(p.cap)+'</td><td>'+(p.analysts==null?'—':p.analysts)+'</td><td>'+fmt(p.adv)+'</td></tr>').join('')+
+      '<tr style="border-top:2px solid var(--line)"><td style="padding:4px 8px 4px 0"><b>'+esc(d.ticker)+' (you)</b></td><td>'+money(capRaw)+'</td><td><b>'+(myAn==null?'—':myAn)+'</b></td><td><b>'+fmt(myAdv)+'</b></td></tr></table>'+
+      ((medAdv&&myAdv!=null)?'<div class="tag" style="margin-top:6px">Talking point: median peer trades '+fmt(medAdv)+'/day vs your '+fmt(myAdv)+(medAdv>myAdv?' — '+(medAdv/Math.max(1,myAdv)).toFixed(1)+'× your liquidity. That gap is the pitch.':'.')+'</div>':'')+'</div>';
+    $('#toolsStatus').textContent='';
+  }catch(e){$('#toolsStatus').innerHTML='<span class="err">'+esc(e.message||e)+'</span>';}
+  finally{btn.disabled=false;}
+}
+function draftEmail(){
+  const d=CUR.d; if(!d)return;
+  const dp=CUR.deep||{}, sg=((dp.sig)||{}).signals||{};
+  const off=dp.off||{}; const person=off.cfo||off.ceo||'';
+  let first=person?person.split(' ')[0]:'there';
+  if(first===first.toUpperCase()&&first.length>1)first=first.charAt(0)+first.slice(1).toLowerCase();
+  const company=(d.name||d.ticker).replace(/,?\s+(Inc|Corp|Ltd|PLC|Co)\.?$/i,'');
+  const anN=(dp.an&&dp.an.analystCount!=null)?dp.an.analystCount:sg.analysts;
+  const ip=(dp.inst&&dp.inst.institutionalPct!=null)?dp.inst.institutionalPct:sg.institutionalPct;
+  const angles=[];
+  if(anN===0)angles.push('no sell-side analyst currently covers the stock');
+  if(sg.advDollars!=null&&sg.advDollars<250000)angles.push('daily dollar volume (~$'+Math.round(sg.advDollars/1000)+'K) sits below the ~$250K level institutions need to build a position');
+  if(ip!=null&&ip<25)angles.push('institutional ownership is only '+ip+'%');
+  if(sg.raiseClosed270d)angles.push('your recent financing brought in new holders who now need a consistent story');
+  if(sg.deficiency8K301)angles.push('the exchange compliance clock makes broader investor demand time-critical');
+  if(sg.babyShelf)angles.push('with the float under the $75M baby-shelf cap, a stronger market cap directly increases how much you can legally raise');
+  if(sg.mediaReal90d===0)angles.push('there has been no earned media coverage of the company in the last 90 days');
+  if(!angles.length)angles.push('your visibility profile suggests the market is not seeing the whole story');
+  const subject=d.ticker+' — '+(anN===0?'getting the street to cover you':'closing the visibility gap');
+  const body='Hi '+first+',\n\n'+
+    'Quick note after going through '+company+"'s public filings: "+angles.slice(0,2).join(', and ')+'.\n\n'+
+    "That's the exact gap we close for companies your size — investor targeting, sell-side introductions and a disciplined comms cadence. [ONE-SENTENCE CASE STUDY WITH A NUMBER].\n\n"+
+    'Worth a 15-minute call this week?\n\n'+
+    '[Your name]\n[Firm] · [phone] · [email]';
+  $('#draftOut').innerHTML='<div class="sec" style="margin-top:10px"><h3>First-touch draft <span class="tag">from public filings — verify before sending; CAN-SPAM: real headers, address & opt-out</span></h3>'+
+    '<div class="tag" style="margin:4px 0">To: '+esc(person||'CEO/CFO — see Leadership section')+' · Subject: '+esc(subject)+'</div>'+
+    '<textarea id="draftText" style="width:100%;min-height:210px;font:13px/1.5 -apple-system,sans-serif;border:1px solid var(--line);border-radius:8px;padding:10px">'+esc(body)+'</textarea>'+
+    '<div style="margin-top:6px"><button class="ghost" onclick="navigator.clipboard.writeText(document.getElementById(\'draftText\').value).then(()=>this.textContent=\'Copied ✓\')">Copy</button> '+
+    '<a class="ghost" style="padding:10px 16px;border-radius:8px;background:var(--chip);text-decoration:none;color:var(--ink)" href="mailto:?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(body)+'">Open in mail app</a></div></div>';
 }
 $('#go').onclick=build; $('#pdf').onclick=()=>window.print(); $('#csv').onclick=downloadCSV;
 $('#t').addEventListener('keydown',e=>{if(e.key==='Enter')build();});
