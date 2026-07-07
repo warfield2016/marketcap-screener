@@ -4,6 +4,7 @@
 // 0.3-1.25 multiplier). Distress markers are CAUTIONS, not fit — a company
 // that cannot fund a retainer is not a lead no matter how distressed.
 // All signals from SEC primary data + NASDAQ public endpoints; auditable.
+const { computeScore } = require("../lib/score.js");
 const SEC_H = { "User-Agent": "MarketCapScreener/1.0 (contact@example.com)", "Accept": "application/json" };
 const NH = { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/124 Safari/537.36", "Accept": "application/json", "Origin": "https://www.nasdaq.com", "Referer": "https://www.nasdaq.com/" };
 let TMAP = null;
@@ -311,9 +312,7 @@ module.exports = async (req, res) => {
     const officer502 = (fl.officerChangeLast && daysAgo(fl.officerChangeLast) <= 400)
       ? await classify502(parseInt(cik10, 10), fl.officerChangeAcc, fl.officerChangeDoc)
       : null;
-    // Pre-deal blank-check SPACs (SIC 6770) score high on "small and ignored"
-    // but never buy IR — the lead moment is the de-SPAC, not before.
-    const isSpac = sic === 6770;
+    // (SPAC gate now lives in lib/score.js — SIC 6770 → Avoid.)
 
     // ---- Newly public ----
     const firstFiled = firstFilingDate(sub);
@@ -337,151 +336,31 @@ module.exports = async (req, res) => {
     if (instPct == null) dataGaps.push("institutional ownership unavailable");
     if (advDollars == null) dataGaps.push("dollar-volume unavailable");
 
-    // ---- NEED = VISIBILITY theme (cap 40) + TRIGGER theme (cap 60) ----
-    // Coverage/institutional/volume/media/newly-public all measure one latent
-    // "small and ignored" factor that is static for years; uncapped it was 48
-    // points and drowned out fresh triggers. Triggers now decay with age so
-    // "deficiency last Tuesday" outranks "obscure since 2022".
-    const matched = [];
-    let vis = 0, trig = 0;
-    const V = (pts, label) => { vis += pts; matched.push(label + " (+" + pts + ")"); };
-    const decayed = (base, dateStr, horizon) => { if (!dateStr) return 0; const f = 1 - daysAgo(dateStr) / horizon; return f > 0 ? Math.round(base * f * 10) / 10 : 0; };
-    const T = (base, dateStr, horizon, label) => { const p = decayed(base, dateStr, horizon); if (p >= 0.5) { trig += p; matched.push(label + " (+" + Math.round(p) + ")"); } };
-
-    if (analysts === 0) V(14, "Zero sell-side coverage");
-    else if (analysts != null && analysts <= 2) V(8, "Thin coverage (" + analysts + " analysts)");
-    if (instPct != null && instPct < 10) V(9, "Institutional ownership <10% (" + instPct + "%)");
-    else if (instPct != null && instPct < 25) V(5, "Institutional ownership <25% (" + instPct + "%)");
-    if (advDollars != null && advDollars < 250000) V(8, "Dollar volume <$250K/day ($" + Math.round(advDollars / 1000) + "K)");
-    else if (advDollars != null && advDollars < 1000000) V(4, "Dollar volume <$1M/day");
-    if (!media.error && media.real90 === 0) V(6, "No earned media coverage in 90d");
-    else if (!media.error && media.real90 <= 2) V(3, "Thin media coverage (" + media.real90 + " earned stories/90d)");
-    if (publicDays != null && publicDays <= 540) V(12, "Newly public (~" + Math.round(publicDays / 30) + " mo)");
-    else if (publicDays != null && publicDays <= 1100) V(6, "Public <3 years");
-    vis = Math.min(40, vis);
-
-    T(12, fl.deficiency, 180, "Listing deficiency 8-K 3.01 (" + fl.deficiency + ")"); // decays along its 180-day clock
-    if (officer502 === "cxo-hire") T(10, fl.officerChangeLast, 365, "New CEO/CFO appointed (8-K 5.02 " + fl.officerChangeLast + ")");
-    else if (officer502 === "cxo-exit") T(7, fl.officerChangeLast, 365, "CEO/CFO departure (8-K 5.02 " + fl.officerChangeLast + ") — successor incoming");
-    else if (officer502 === "unknown") T(3, fl.officerChangeLast, 365, "Officer 8-K 5.02 (unclassified)");
-    // director-only 5.02s score nothing — measured 71% of all 5.02s.
-    T(8, fl.regLast, 550, "Live registration S-1/S-3 (" + (fl.regLast || "") + ")");
-    if (fl.takedownMonths.size >= 3) T(4, fl.takedownLast, 365, "Serial ATM/424B5 takedowns (" + fl.takedownMonths.size + " months)");
-    if (fl.lateFilings >= 1) T(5, fl.lateLast, 365, "Late filing NT (" + fl.lateFilings + "x)");
-    T(3, fl.auditorChange, 365, "Auditor change 8-K 4.01");
-    T(3, fl.restatement, 365, "Restatement 8-K 4.02");
-    if (reverseSplit) { trig += 4; matched.push("Reverse split — uplist/compliance prep (+4)"); }
-    if (fl.officerChange >= 5) { trig += 3; matched.push("Leadership churn (" + fl.officerChange + " 5.02s/24mo) (+3)"); }
-    if (goingConcern && shelf) T(4, goingConcern, 520, "Going concern + live shelf — must build demand");
-    if (fl.effectLast) T(6, fl.effectLast, 180, "Registration declared effective (EFFECT " + fl.effectLast + ")");
-    trig = Math.min(60, trig);
-
-    // Interaction terms (evidence-backed pairs; each gated on both parts):
-    let inter = 0;
-    const I = (pts, label) => { inter += pts; matched.push(label + " (+" + pts + ")"); };
-    if (fl.deficiency && daysAgo(fl.deficiency) <= 270 && cash != null && cashUnit === "USD" && cash >= 5e6)
-      I(8, "Deficiency + $" + (cash / 1e6).toFixed(0) + "M cash — can afford the cure");
-    if (analysts === 0 && revF && revF.v != null && revF.unit === "USD" && revF.v >= 10e6)
-      I(8, "Zero coverage + real revenue ($" + (revF.v / 1e6).toFixed(0) + "M) — coverable story");
-    if (fl.raiseClosed270 && !media.error && media.real90 === 0)
-      I(6, "Raise closed + zero earned media — money and silence");
-    const babyShelf = !!(publicFloat != null && publicFloat < 75e6 && shelf);
-    if (babyShelf)
-      I(8, "Baby shelf: float $" + (publicFloat / 1e6).toFixed(0) + "M <$75M + live S-3 — cap growth raises legal raise capacity");
-
-    let need = Math.min(100, Math.round(vis + trig + inter));
-
-    // ---- TIMING (0.6–1.25): receptivity kernels, combined family-wise ----
-    // Points measure HOW MUCH happened; timing measures WHETHER THE BUYING
-    // WINDOW IS OPEN NOW. Kernels ramp up (a day-old CFO is onboarding, not
-    // buying), plateau through the receptive window, then decay. Correlated
-    // triggers combine by MAX within a family (one financing event = one
-    // window); families combine noisy-or; floor 0.6 keeps chronic-need
-    // companies visible.
-    const dsince = (d) => (d ? daysAgo(d) : null);
-    const kRaise = (t) => (t == null ? 0 : t < 7 ? 0.5 : t <= 90 ? 1 : Math.pow(2, -(t - 90) / 90));
-    const kOfficer = (t, kind) => {
-      if (t == null || !kind || kind === "director-only") return 0;
-      const base = t < 30 ? t / 30 : t <= 120 ? 1 : Math.pow(2, -(t - 120) / 60);
-      return kind === "cxo-exit" ? base * 0.7 : kind === "unknown" ? base * 0.4 : base;
-    };
-    const kDeficiency = (t) => {
-      if (t == null) return 0;
-      const deadline = reverseSplit ? 360 : 180; // second 180d window usually needs the split done
-      if (t > deadline) return 0;
-      return t <= 60 ? 1 : 1 - 0.75 * ((t - 60) / (deadline - 60)); // countdown, not decay
-    };
-    const kDebut = (t) => (t == null ? 0 : t < 30 ? 0.4 : t <= 180 ? 1 : Math.pow(2, -(t - 180) / 180));
-    const kPlateau = (t, plateau, half) => (t == null ? 0 : t <= plateau ? 1 : Math.pow(2, -(t - plateau) / half));
-    const famFinancing = Math.max(
-      kRaise(dsince(fl.raiseClosed270)),
-      kPlateau(dsince(fl.regLast), 180, 120),
-      kPlateau(dsince(fl.effectLast), 45, 45), // EFFECT: can legally raise NOW
-      0.8 * kPlateau(dsince(fl.takedownLast), 90, 90),
-      goingConcern && shelf ? 0.7 * kPlateau(dsince(goingConcern), 180, 180) : 0
-    );
-    const famGovernance = kOfficer(dsince(fl.officerChangeLast), officer502);
-    const famCompliance = Math.max(
-      kDeficiency(dsince(fl.deficiency)),
-      0.6 * kPlateau(dsince(fl.lateLast), 90, 90),
-      0.5 * kPlateau(dsince(fl.auditorChange), 90, 90),
-      0.5 * kPlateau(dsince(fl.restatement), 90, 90)
-    );
-    const famDebut = kDebut(publicDays);
-    const windowOpen = 1 - (1 - famFinancing) * (1 - famGovernance) * (1 - famCompliance) * (1 - famDebut);
-    const timing = +(0.6 + 0.65 * windowOpen).toFixed(2);
-
-    // ---- ABILITY (0.3-1.25 multiplier) ----
-    let ability; const abilityNotes = [];
-    if (cash == null) { ability = 0.9; abilityNotes.push("cash unknown"); }
-    // Non-USD reporters: runway (same-currency ratio) stays valid, but the
-    // USD dollar thresholds below would misread CNY/JPY/ILS balances.
-    else if (cashUnit && cashUnit !== "USD") { ability = 0.9; abilityNotes.push("non-USD reporter (" + cashUnit + " " + (cash / 1e6).toFixed(1) + "M cash — unconverted)"); }
-    else if (cash >= 20e6) { ability = 1.1; abilityNotes.push("cash $" + (cash / 1e6).toFixed(0) + "M"); }
-    else if (cash >= 5e6) { ability = 1.0; abilityNotes.push("cash $" + (cash / 1e6).toFixed(1) + "M"); }
-    else if (cash >= 2e6) { ability = 0.8; abilityNotes.push("cash only $" + (cash / 1e6).toFixed(1) + "M"); }
-    else { ability = 0.5; abilityNotes.push("cash <$2M"); }
-    // Ordering matters: a raise AFTER the last balance-sheet date means the
-    // cash tier is stale-low (floor it, full boost); a raise BEFORE it is
-    // already inside the cash number (tiny boost only, no double count).
-    const raiseAfterBS = !!(fl.raiseClosed270 && cashF && fl.raiseClosed270 > cashF.end);
-    if (raiseAfterBS) { ability = Math.max(ability, 1.0) + 0.15; abilityNotes.push("raise closed " + fl.raiseClosed270 + " after last balance sheet — cash tier floored"); }
-    else if (fl.raiseClosed270) { ability += 0.05; abilityNotes.push("raise closed " + fl.raiseClosed270 + " (already reflected in cash)"); }
-    if (shelf) { ability += 0.05; abilityNotes.push("live shelf (" + shelf + ")"); }
-    if (runway != null && runway < 6 && !fl.raiseClosed270 && !shelf) { ability *= 0.55; abilityNotes.push("runway <6mo with no financing path"); }
-    if (goingConcern && !fl.raiseClosed270 && !shelf) { ability *= 0.7; abilityNotes.push("going concern with no financing path"); }
-    ability = Math.max(0.3, Math.min(1.25, +ability.toFixed(2)));
-
-    // ---- CAUTIONS (flags, not fit) ----
-    const cautions = [];
-    if (goingConcern) cautions.push("Going-concern doubt (" + goingConcern + ")");
-    if (toxicFin) cautions.push("Variable-conversion (toxic) financing language (" + toxicFin + ")");
-    if (dilutionYoY != null && dilutionYoY >= 100) cautions.push("Dilution ≥100% YoY (" + dilutionYoY + "%)");
-    if (runway != null && runway < 6) cautions.push("Runway <6mo (" + runway + ")");
-    if (fl.lateFilings >= 2) cautions.push("Serial late filer (" + fl.lateFilings + " NTs)");
-    if (price != null && price < 1) cautions.push("Sub-$1 stock ($" + price + ")");
-    if (staleFinancials) cautions.push("Financials stale >15mo — delinquent or dark");
-    if (preRevenue && (cash == null || cash < 2e6)) cautions.push("Pre-revenue with minimal cash — shell risk");
-    if (media.promoHit) cautions.push("Paid-promotion footprint (" + media.promoHit + ") — check §17(b) history before pitching");
-    if (fl.resale424B3) cautions.push("Resale registration 424B3 live (" + fl.resale424B3 + ") — dilution overhang, not company proceeds");
-    if (fl.form25) cautions.push("Form 25 delisting notice (" + fl.form25 + ")" + (price != null ? " — common still shows a live price; likely a warrant/class delisting, verify which security" : " — verify which security class"));
+    // ---- Score via the shared engine (lib/score.js — same path as backtest) ----
+    const r = computeScore({
+      asOf: Date.now(),
+      analysts, instPct, advDollars, price,
+      publicDays, mediaReal90: media.error ? null : media.real90, mediaError: !!media.error, promoHit: media.promoHit || "",
+      officer502, reverseSplit, dilutionYoY,
+      goingConcern, toxicFin, shelf, cash, cashUnit, cashEnd: cashF ? cashF.end : "",
+      runway, preRevenue, staleFinancials, sic, publicFloat,
+      revUSD: revF && revF.unit === "USD" && revF.v != null ? revF.v : null,
+      fl: {
+        deficiency: fl.deficiency, officerChangeLast: fl.officerChangeLast, officerChange: fl.officerChange,
+        regLast: fl.regLast, takedownMonthsCount: fl.takedownMonths.size, takedownLast: fl.takedownLast,
+        lateFilings: fl.lateFilings, lateLast: fl.lateLast, auditorChange: fl.auditorChange,
+        restatement: fl.restatement, raiseClosed270: fl.raiseClosed270, resale424B3: fl.resale424B3,
+        form25: fl.form25, dereg: fl.dereg, bankruptcy: fl.bankruptcy, effectLast: fl.effectLast,
+      },
+    });
+    const { score, tier, need, vis, trig, inter, ability, abilityNotes, timing, timingWindows, matched, isSpac, babyShelf } = r;
+    const cautions = r.cautions;
     if (media.error) dataGaps.push("media-visibility check unavailable");
-
-    // ---- Hard disqualifiers ----
-    let score, tier;
-    if (fl.bankruptcy) { score = 0; tier = "Avoid"; cautions.unshift("Bankruptcy 8-K 1.03 (" + fl.bankruptcy + ")"); }
-    else if (fl.dereg) { score = 0; tier = "Avoid"; cautions.unshift("Class deregistration Form 15 (" + fl.dereg + ") — going dark"); }
-    else if (isSpac) { score = 0; tier = "Avoid"; cautions.unshift("Blank-check SPAC (SIC 6770) — pre-deal SPACs don't buy IR; watch for the de-SPAC super 8-K (items 2.01+5.06)"); }
-    else {
-      score = Math.min(100, Math.round(need * ability * timing));
-      tier = score >= 60 ? "Hot" : score >= 40 ? "Warm" : score >= 22 ? "Watch" : "Low";
-    }
-
     res.setHeader("Cache-Control", partial ? "no-store" : "s-maxage=3600, stale-while-revalidate=21600");
     return res.status(200).json({
       ticker, cik: cik10, score, tier, need, needVisibility: vis, needTriggers: +trig.toFixed(1), needInteractions: inter,
       ability, abilityNotes,
-      timing, timingWindows: { financing: +famFinancing.toFixed(2), governance: +famGovernance.toFixed(2), compliance: +famCompliance.toFixed(2), marketDebut: +famDebut.toFixed(2) },
+      timing, timingWindows,
       matched, cautions,
       partial, dataGaps,
       signals: {
