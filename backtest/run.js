@@ -222,13 +222,31 @@ async function controlsForYear(year, exclude, n, rngSeed) {
   return picked;
 }
 
+// Real CSV parsing — company names contain commas ("Foo, Inc.").
+function parseCsv(text) {
+  const rows = []; let row = [], field = "", inQ = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQ) {
+      if (ch === '"' && text[i + 1] === '"') { field += '"'; i++; }
+      else if (ch === '"') inQ = false;
+      else field += ch;
+    } else if (ch === '"') inQ = true;
+    else if (ch === ",") { row.push(field); field = ""; }
+    else if (ch === "\n") { row.push(field); rows.push(row); row = []; field = ""; }
+    else if (ch !== "\r") field += ch;
+  }
+  if (field || row.length) { row.push(field); rows.push(row); }
+  return rows;
+}
+
 async function main() {
-  const gt = fs.readFileSync(path.join(__dirname, "ground_truth.csv"), "utf8").trim().split("\n").slice(1)
-    .map((l) => { const p = l.split(","); return { cik: p[0], ticker: p[1], name: p[2], firm: p[3], date: p[4], source: p[5] }; })
+  const gt = parseCsv(fs.readFileSync(path.join(__dirname, "ground_truth.csv"), "utf8").trim()).slice(1)
+    .map((p) => ({ cik: p[0], ticker: p[1], name: p[2], firm: p[3], date: p[4], source: p[5] }))
     // Alliance Advisors labels are proxy-SOLICITATION engagements (DEF 14A
     // boilerplate), a different product — excluding keeps the label = "bought
     // investor-relations services".
-    .filter((l) => l.cik && l.date >= "2005-01-01" && l.firm !== "Alliance Advisors");
+    .filter((l) => l.cik && /^\d{4}-\d{2}-\d{2}$/.test(l.date || "") && l.date >= "2005-01-01" && l.firm !== "Alliance Advisors");
   // stable sample
   gt.sort((a, b) => (a.cik + a.date < b.cik + b.date ? -1 : 1));
   const labels = gt.filter((_, i) => i % Math.max(1, Math.ceil(gt.length / MAX_LABELS)) === 0).slice(0, MAX_LABELS);
