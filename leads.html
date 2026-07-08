@@ -71,6 +71,7 @@
         <select id="scope"><option value="band">Only in cap band</option><option value="all">All triggers (incl. unmatched)</option></select>
       </div>
       <button id="run" class="primary">Reload triggers</button>
+      <button id="score" class="ghost">Score leads</button>
       <button id="dl" class="ghost">Export call list CSV</button>
     </div>
     <div id="status" class="status">Loading this week’s triggers — EDGAR trigger feed, NASDAQ deficiency list, IPO calendar…</div>
@@ -106,7 +107,13 @@
 <script>
 const $=s=>document.querySelector(s);
 const LS={get(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v==null?d:v;}catch(e){return d;}},set(k,v){localStorage.setItem(k,JSON.stringify(v));}};
-let FEED=[], CAPMAP={}, ACTIVE=new Set(), DEF=[], IPO=[], SEEN_PREV={};
+let FEED=[], CAPMAP={}, ACTIVE=new Set(), DEF=[], IPO=[], SEEN_PREV={}, SORTBY='date';
+// Score cache shared with the screener page (same key): scores done on
+// either page show on both, refreshed daily.
+const ENRKEY='enr_'+new Date().toISOString().slice(0,10);
+const SCORES=LS.get(ENRKEY,{});
+function saveScores(){LS.set(ENRKEY,SCORES);}
+const TIERCOL={Hot:'#dc2626',Warm:'#ea580c',Watch:'#0891b2',Low:'#64748b',Avoid:'#374151'};
 const STATUSES=["","New","Contacted","Meeting","Proposal","Won","Lost","Bad timing"];
 const BUCKET_META={
   raised:["Raised money","#166534"], registering:["Registering (S-1/F-1)","#1d4ed8"], shelf:["New shelf","#0e7490"],
@@ -132,7 +139,7 @@ async function run(){
       jget('/api/deficient').catch(()=>null),
       jget('/api/ipos?months=2').catch(()=>null),
     ]);
-    CAPMAP={}; for(const r of (scr.rows||[])) CAPMAP[r.Symbol]={cap:r.MarketCap,sector:r.Sector,industry:r.Industry,exch:r.Exchange};
+    CAPMAP={}; for(const r of (scr.rows||[])) CAPMAP[r.Symbol]={cap:r.MarketCap,sector:r.Sector,industry:r.Industry,exch:r.Exchange,price:r.LastSale,ipo:r.IPOYear};
     // If the cap universe failed to load, "only in cap band" would silently
     // hide every event — fall back to showing everything and say so.
     if(scr.failed&&$('#scope').value==='band'){$('#scope').value='all';}
@@ -166,24 +173,53 @@ function renderBuckets(){
 function render(){
   const sup=suppressed(); const pipe=pipeline();
   const rows=FEED.filter(e=>ACTIVE.has(e.bucket)&&inScope(e,sup));
-  $('#tbl thead').innerHTML='<tr><th>Date</th><th>Company</th><th>Ticker</th><th>Mkt cap</th><th>Event</th><th class="why">Why now</th><th>Status</th><th>Links</th></tr>';
+  if(SORTBY==='score') rows.sort((a,b)=>(((SCORES[b.ticker]||{}).score??-1))-(((SCORES[a.ticker]||{}).score??-1))||(a.date<b.date?1:-1));
+  $('#tbl thead').innerHTML='<tr><th>Date</th><th>Company</th><th>Ticker</th><th>Mkt cap</th><th id="scoreHead" style="cursor:pointer" title="click to sort by score">IR score</th><th>Event</th><th class="why">Why now</th><th>Status</th><th>Links</th></tr>';
   $('#tbl tbody').innerHTML=rows.map(e=>{
     const m=e.ticker?CAPMAP[e.ticker]:null;
     const bm=BUCKET_META[e.bucket]||[e.bucket,'#64748b'];
     const key=e.bucket+'|'+e.cik+'|'+e.date;
     const isNew=!SEEN_PREV[key];
     const st=(pipe[e.ticker||e.cik]||{}).status||'';
+    const sc=e.ticker?SCORES[e.ticker]:null;
+    const scoreCell=sc&&sc.score!=null
+      ?'<td style="color:'+(TIERCOL[sc.tier]||'#475569')+';font-weight:700" title="'+esc(((sc.matched||[]).concat((sc.cautions||[]).map(c=>'⚠ '+c))).join('\n'))+'">'+sc.score+(sc.tier==='Avoid'?'✕':'')+'</td>'
+      :(sc&&sc.scoreErr?'<td style="color:#b91c1c" title="scoring failed — click Score leads to retry">!</td>':'<td class="note">—</td>');
     const links=[e.ticker?'<a href="/report.html?t='+encodeURIComponent(e.ticker)+'" target="_blank" rel="noopener">report</a>':'',
                  e.url?'<a href="'+esc(e.url)+'" target="_blank" rel="noopener">filing</a>':''].filter(Boolean).join(' · ');
     return '<tr><td>'+esc(e.date)+(isNew?'<span class="new">NEW</span>':'')+'</td>'+
       '<td>'+esc(e.company)+'</td><td>'+esc(e.ticker||'—')+'</td>'+
       '<td>'+(m?fmtCap(m.cap):'—')+'</td>'+
+      scoreCell+
       '<td><span class="tag" style="background:'+bm[1]+'">'+esc(bm[0])+'</span> <span class="note">'+esc(e.form)+'</span></td>'+
       '<td class="why">'+esc(e.why)+(m&&m.sector?' <span class="note">· '+esc(m.sector)+'</span>':'')+'</td>'+
       '<td><select class="st" data-k="'+esc(e.ticker||e.cik)+'">'+STATUSES.map(s=>'<option'+(s===st?' selected':'')+'>'+s+'</option>').join('')+'</select></td>'+
       '<td>'+links+'</td></tr>';
   }).join('');
   $('#tbl tbody').querySelectorAll('select.st').forEach(s=>s.onchange=()=>setPipe(s.dataset.k,{status:s.value,updated:new Date().toISOString().slice(0,10)}));
+  const sh=$('#scoreHead'); if(sh)sh.onclick=()=>{SORTBY=SORTBY==='score'?'date':'score';render();};
+}
+async function scoreLeads(){
+  const sup=suppressed();
+  const rows=FEED.filter(e=>ACTIVE.has(e.bucket)&&inScope(e,sup)&&e.ticker&&CAPMAP[e.ticker]);
+  const tickers=[...new Set(rows.map(e=>e.ticker))].filter(t=>{const s=SCORES[t];return !s||s.score===undefined||s.scoreErr;}).slice(0,80);
+  if(!tickers.length){$('#status').textContent='All visible leads already scored (cached for today).';SORTBY='score';render();return;}
+  const btn=$('#score');btn.disabled=true;let done=0,failed=0;
+  const one=async(t)=>{
+    const m=CAPMAP[t]||{};
+    const price=parseFloat(String(m.price||'').replace(/[^0-9.]/g,''));
+    const u='/api/signals?ticker='+encodeURIComponent(t)+(m.cap?'&cap='+m.cap:'')+(isFinite(price)&&price>0?'&price='+price:'')+(m.ipo?'&ipo='+encodeURIComponent(m.ipo):'');
+    try{const r=await fetch(u);
+      if(r.ok){const d=await r.json();SCORES[t]={score:d.score,tier:d.tier,matched:d.matched||[],cautions:d.cautions||[],scoreErr:!!d.partial};if(d.partial)failed++;}
+      else{SCORES[t]={scoreErr:true};failed++;}
+    }catch(e){SCORES[t]={scoreErr:true};failed++;}
+    done++;if(done%3===0||done===tickers.length){$('#status').textContent='Scoring '+done+'/'+tickers.length+' leads…';render();}
+  };
+  const CONC=4;let idx=0;
+  await Promise.all(Array.from({length:Math.min(CONC,tickers.length)},async()=>{while(idx<tickers.length){const t=tickers[idx++];await one(t);}}));
+  saveScores();SORTBY='score';render();
+  $('#status').textContent='Scored '+(done-failed)+'/'+tickers.length+(failed?' ('+failed+' failed/partial — click again to retry)':'')+'. Sorted by score; click the IR-score header to toggle date order. Cached for today, shared with the screener page.';
+  btn.disabled=false;
 }
 function renderDef(){
   $('#defTbl thead').innerHTML='<tr><th>Notified</th><th>Company</th><th>Tickers</th><th>Deficiency</th><th>Market</th><th>Links</th></tr>';
@@ -206,19 +242,20 @@ function renderIpos(){
 function download(){
   const sup=suppressed(); const pipe=pipeline();
   const rows=FEED.filter(e=>ACTIVE.has(e.bucket)&&inScope(e,sup));
-  const cols=['company_name','ticker','cik','exchange','sector','industry','market_cap','trigger_event','trigger_form','trigger_date','why_now','lead_status','lead_notes','lead_source','filing_url','date_added'];
+  const cols=['company_name','ticker','cik','exchange','sector','industry','market_cap','ir_score','ir_tier','cautions','trigger_event','trigger_form','trigger_date','why_now','lead_status','lead_notes','lead_source','filing_url','date_added'];
   const today=new Date().toISOString().slice(0,10);
   const guard=v=>{const s=String(v==null?'':v);return /^[=+\-@]/.test(s)?("'"+s):s;};
   const escC=v=>{const s=guard(v);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;};
   const lines=[cols.join(',')].concat(rows.map(e=>{
     const m=e.ticker?CAPMAP[e.ticker]:null; const p=pipe[e.ticker||e.cik]||{};
+    const sc=(e.ticker&&SCORES[e.ticker])||{};
     const bm=BUCKET_META[e.bucket]||[e.bucket];
-    return [e.company,e.ticker,e.cik,m?m.exch:'',m?m.sector:'',m?m.industry:'',m?m.cap:'',bm[0],e.form,e.date,e.why,p.status||'New',p.note||'','ir-lead-feed',e.url,today].map(escC).join(',');
+    return [e.company,e.ticker,e.cik,m?m.exch:'',m?m.sector:'',m?m.industry:'',m?m.cap:'',sc.score==null?'':sc.score,sc.tier||'',(sc.cautions||[]).join('; '),bm[0],e.form,e.date,e.why,p.status||'New',p.note||'','ir-lead-feed',e.url,today].map(escC).join(',');
   }));
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/csv'}));
   a.download='ir_lead_feed_'+today+'.csv';a.click();
 }
-$('#run').onclick=run; $('#dl').onclick=download; $('#scope').onchange=()=>{renderBuckets();render();};
+$('#run').onclick=run; $('#dl').onclick=download; $('#score').onclick=scoreLeads; $('#scope').onchange=()=>{renderBuckets();render();};
 $('#suppress').value=LS.get('suppressRaw','');
 $('#suppress').oninput=()=>{LS.set('suppressRaw',$('#suppress').value);renderBuckets();render();};
 run(); // Monday-morning page: this week's triggers load themselves
