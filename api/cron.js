@@ -46,7 +46,7 @@ async function earningsMap(deadline) {
 }
 // FINRA consolidated short interest: whole-market ADV + short in ~2 calls.
 // The default query returns the OLDEST partition — must pin settlementDate.
-async function finraBulk() {
+async function finraBulk(deadline) {
   const base = "https://api.finra.org";
   const pr = await fetchT(base + "/partitions/group/otcMarket/name/consolidatedShortInterest", { headers: { Accept: "application/json" } }, 15000);
   if (!pr.ok) throw new Error("finra partitions HTTP " + pr.status);
@@ -57,35 +57,48 @@ async function finraBulk() {
     if (v > latest) latest = v;
   }
   if (!latest) throw new Error("finra: no partitions found");
-  // FINRA clamps responses at 5,000 rows — paginate with offset.
+  // FINRA clamps responses at 5,000 rows — paginate to a short page. The old
+  // fixed 40k cap could silently drop in-band symbols; the 200k backstop is far
+  // above the real row count. Bounded by the shared deadline so the Blob write
+  // that follows is never starved (this ran unbounded and blew the 120s budget,
+  // silently skipping the monthly snapshot).
   const rows = [];
-  for (let offset = 0; offset < 40000; offset += 5000) {
+  let truncated = false;
+  for (let offset = 0; offset < 200000; offset += 5000) {
+    const left = deadline ? deadline - Date.now() : Infinity;
+    if (left < 20000) { truncated = true; break; } // reserve ~20s for blobPut
     const dr = await fetchT(base + "/data/group/otcMarket/name/consolidatedShortInterest", {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({ limit: 5000, offset, fields: ["symbolCode", "currentShortPositionQuantity", "averageDailyVolumeQuantity", "daysToCoverQuantity"], compareFilters: [{ fieldName: "settlementDate", fieldValue: latest, compareType: "EQUAL" }] }),
-    }, 30000);
+    }, Math.min(30000, left === Infinity ? 30000 : left - 15000));
     if (!dr.ok) { if (offset === 0) throw new Error("finra data HTTP " + dr.status); break; }
     const page = await dr.json();
     rows.push(...page);
     if (!Array.isArray(page) || page.length < 5000) break;
   }
-  return { settlementDate: latest, rows };
+  return { settlementDate: latest, rows, truncated };
 }
 // Monthly universe snapshot: today's NASDAQ-sourced numbers (ADV, cap, price)
 // cannot be reconstructed retroactively — every month without a snapshot is
 // lost backtest ground truth. Uploaded to Vercel Blob when a store is
 // connected (BLOB_READ_WRITE_TOKEN); always returned in the response.
-async function buildSnapshot(scr, leads) {
+async function buildSnapshot(scr, leads, deadline) {
   const universe = (scr.rows || []).map((r) => ({ t: r.Symbol, c: r.MarketCap, p: r.LastSale, s: r.Sector, x: r.Exchange, ipo: r.IPOYear || "" }));
   const byT = new Set(universe.map((u) => u.t));
   let finra = null, finraNote = "";
   try {
-    const f = await finraBulk();
+    if (deadline && Date.now() > deadline - 25000) throw new Error("skipped: insufficient time before the write deadline");
+    const f = await finraBulk(deadline);
     finra = { settlementDate: f.settlementDate, rows: (f.rows || []).filter((r) => byT.has((r.symbolCode || "").toUpperCase())).map((r) => ({ t: r.symbolCode, adv: r.averageDailyVolumeQuantity, short: r.currentShortPositionQuantity, dtc: r.daysToCoverQuantity })) };
+    if (f.truncated) finraNote = "FINRA fetch truncated at the deadline (" + (f.rows || []).length + " rows) — some in-band symbols may lack ADV/short";
   } catch (e) { finraNote = String((e && e.message) || e); }
   return {
     schema: 2, month: new Date().toISOString().slice(0, 7), generatedAt: new Date().toISOString(),
+    // Pin the snapshot to the scoring code that produced it (Track D5): a future
+    // point-in-time backtest can't trust scoredLeads across scoring changes
+    // without knowing which signals.js/score.js version generated them.
+    codeVersion: process.env.VERCEL_GIT_COMMIT_SHA || null,
     universeCount: universe.length, universe,
     finra, finraNote: finraNote || undefined,
     scoredLeads: leads,
@@ -172,9 +185,17 @@ ${rows}</table>
 module.exports = async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   CSE_STATUS = ""; // per-invocation diagnostic (module state survives warm starts)
+  // Authorization gate (Vercel sends "Bearer <CRON_SECRET>" on scheduled runs).
+  // Computed up front because EVERY side effect (Blob snapshot write, email,
+  // Slack) and every secret-touching diagnostic below is gated on it — an
+  // unauthenticated GET only ever sees the read-only digest preview.
+  const isCron = !!process.env.CRON_SECRET && (req.headers.authorization === "Bearer " + process.env.CRON_SECRET);
   // ?csetest=1 — one probe query + a safe fingerprint of the stored key
-  // (length + edges only) to diagnose masked/mistyped env values.
+  // (length + edges only) to diagnose masked/mistyped env values. Authorized
+  // only: it echoes a key fingerprint + the full CX id and burns a CSE query,
+  // so an anonymous caller must never reach it.
   if ((req.query || {}).csetest) {
+    if (!isCron) return res.status(401).json({ error: "unauthorized" });
     const k = process.env.GOOGLE_CSE_KEY || "", cx = process.env.GOOGLE_CSE_CX || "";
     const items = await cse("test");
     res.setHeader("Cache-Control", "no-store");
@@ -186,7 +207,6 @@ module.exports = async (req, res) => {
   }
   const deadline = Date.now() + 105000; // inside the 120s maxDuration
   const base = baseUrl(req);
-  const isCron = !!process.env.CRON_SECRET && (req.headers.authorization === "Bearer " + process.env.CRON_SECRET);
   try {
     // The scheduled run always hits a cold cache; the feed sweep can take
     // 20-30s (worse when EDGAR is flaky), so give it one deadline-aware retry.
@@ -263,12 +283,24 @@ module.exports = async (req, res) => {
     };
 
     // Monthly universe snapshot: 1st of month on scheduled runs, or ?snapshot=1.
+    // Authorized only — it runs an expensive whole-market FINRA sweep, writes a
+    // fixed-path Blob (the non-reconstructable backtest ground truth), and can
+    // dump the full universe via ?snapshot=full; an anonymous caller must not
+    // be able to trigger, corrupt, or exfiltrate any of that.
     let snapshotResult;
-    if ((req.query || {}).snapshot || (isCron && new Date().getUTCDate() === 1)) {
-      const snap = await buildSnapshot(scr, leads);
-      const stored = await blobPut("snapshots/universe-" + snap.month + ".json", JSON.stringify(snap));
-      snapshotResult = { month: snap.month, universeCount: snap.universeCount, finraRows: snap.finra ? snap.finra.rows.length : 0, finraNote: snap.finraNote, blob: stored };
-      if ((req.query || {}).snapshot === "full") snapshotResult.payload = snap; // for manual archiving
+    if (isCron && ((req.query || {}).snapshot || new Date().getUTCDate() === 1)) {
+      const snap = await buildSnapshot(scr, leads, deadline);
+      // Never overwrite the month's authoritative snapshot with a degraded one:
+      // if the screener fetch failed (scr.rows === []) the universe is empty,
+      // and one transient NASDAQ outage would otherwise permanently destroy the
+      // month's non-reconstructable backtest ground truth.
+      if (snap.universeCount < 50) {
+        snapshotResult = { month: snap.month, skipped: true, universeCount: snap.universeCount, reason: "universe too small (" + snap.universeCount + ") — refusing to overwrite the month snapshot with a degraded/empty payload" };
+      } else {
+        const stored = await blobPut("snapshots/universe-" + snap.month + ".json", JSON.stringify(snap));
+        snapshotResult = { month: snap.month, universeCount: snap.universeCount, finraRows: snap.finra ? snap.finra.rows.length : 0, finraNote: snap.finraNote, blob: stored };
+        if ((req.query || {}).snapshot === "full") snapshotResult.payload = snap; // for manual archiving
+      }
     }
 
     // Slack push on authorized scheduled runs (Incoming Webhook, free).
@@ -309,8 +341,11 @@ module.exports = async (req, res) => {
     // Never cache: a cached hit would skip the function on the scheduled run
     // and silently drop the email. One 30s compute per day is fine.
     res.setHeader("Cache-Control", "no-store");
+    // Diagnostic only: never echo the secret-derived expected length to an
+    // unauthenticated caller (it narrows a brute force). headerLen is the
+    // caller's OWN header length, which leaks nothing.
     const authDebug = req.headers.authorization
-      ? { headerLen: String(req.headers.authorization).length, expectedLen: process.env.CRON_SECRET ? ("Bearer " + process.env.CRON_SECRET).length : 0 }
+      ? { headerLen: String(req.headers.authorization).length, secretConfigured: !!process.env.CRON_SECRET, matched: isCron }
       : undefined;
     return res.status(200).json({ ...digest, emailed, slacked, isCron, authDebug, snapshot: snapshotResult, note: "GET = digest preview. Scheduled runs with CRON_SECRET + RESEND_API_KEY + DIGEST_TO also email it; 1st-of-month runs also snapshot the universe." });
   } catch (e) { return res.status(502).json({ error: "cron failed", detail: String((e && e.message) || e) }); }

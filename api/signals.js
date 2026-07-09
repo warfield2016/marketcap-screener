@@ -18,6 +18,25 @@ const daysAgo = (d) => (Date.now() - Date.parse(d)) / 86400000;
 const d10 = (ms) => new Date(ms).toISOString().slice(0, 10);
 const STALE_DAYS = 450;
 
+// ---- Company profile (from the SEC submissions object, no extra fetch) ----
+const US_STATES = new Set("AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC PR VI GU AS MP".split(" "));
+// Best-effort HQ country from the business address: foreign issuers carry an
+// explicit `country` (Israel, Hong Kong); Canada/UK put it after the last
+// comma of the description ("Ontario, Canada"); US filers carry a bare state
+// code (TX) -> United States.
+function countryOf(sub) {
+  const a = ((sub.addresses || {}).business) || {};
+  if (a.country) return a.country;
+  const desc = String(a.stateOrCountryDescription || "").trim();
+  if (desc.includes(",")) return desc.split(",").pop().trim();
+  if (US_STATES.has(String(a.stateOrCountry || "").trim())) return "United States";
+  return desc || "";
+}
+function hqRegion(sub) {
+  const a = ((sub.addresses || {}).business) || {};
+  return [a.city || "", a.stateOrCountryDescription || a.stateOrCountry || ""].filter(Boolean).join(", ");
+}
+
 function pickUnits(node) { const u = node.units || {}; if (u.USD) return [u.USD, "USD"]; if (u.shares) return [u.shares, "shares"]; for (const k in u) return [u[k], k]; return [null, null]; }
 // Latest point-in-time fact; same-end duplicates resolved by latest filed date.
 function latestInstant(arr) {
@@ -91,7 +110,7 @@ function scanFilings(sub) {
   const accs = rec.accessionNumber || [], docs = rec.primaryDocument || [];
   const out = {
     regCount18: 0, regLast: "", takedownMonths: new Set(), takedownLast: "",
-    raiseClosed270: "", resale424B3: "", deficiency: "", auditorChange: "", restatement: "",
+    raiseClosed270: "", unregSale270: "", resale424B3: "", deficiency: "", auditorChange: "", restatement: "",
     officerChange: 0, officerChangeLast: "", officerChangeAcc: "", officerChangeDoc: "",
     charter503: "", lateFilings: 0, lateLast: "", effectLast: "",
     bankruptcy: "", dereg: "", form25: "",
@@ -115,7 +134,13 @@ function scanFilings(sub) {
       if (it.includes("4.02") && !out.restatement) out.restatement = d;
       if (it.includes("5.03") && !out.charter503) out.charter503 = d;
       if (it.includes("5.02")) { out.officerChange++; if (!out.officerChangeLast) { out.officerChangeLast = d; out.officerChangeAcc = accs[i] || ""; out.officerChangeDoc = docs[i] || ""; } }
-      if (it.includes("3.02") && age <= 270 && !out.raiseClosed270) out.raiseClosed270 = d;
+      // Item 3.02 (unregistered equity sale) is NOT proof of cash: it also
+      // covers convertible-note conversions and shares-for-services (zero
+      // proceeds). It gets its OWN weaker trigger and must not set
+      // raiseClosed270 — that field floors ability and waives distress
+      // penalties, so a going-concern shell converting toxic notes would
+      // otherwise score as freshly funded. Priced cash deals are 424B4/B5.
+      if (it.includes("3.02") && age <= 270 && !out.unregSale270) out.unregSale270 = d;
       if (it.includes("1.03") && !out.bankruptcy) out.bankruptcy = d;
     }
     // EFFECT = SEC declared a registration effective: the company can now
@@ -349,7 +374,7 @@ module.exports = async (req, res) => {
         deficiency: fl.deficiency, officerChangeLast: fl.officerChangeLast, officerChange: fl.officerChange,
         regLast: fl.regLast, takedownMonthsCount: fl.takedownMonths.size, takedownLast: fl.takedownLast,
         lateFilings: fl.lateFilings, lateLast: fl.lateLast, auditorChange: fl.auditorChange,
-        restatement: fl.restatement, raiseClosed270: fl.raiseClosed270, resale424B3: fl.resale424B3,
+        restatement: fl.restatement, raiseClosed270: fl.raiseClosed270, unregSale270: fl.unregSale270, resale424B3: fl.resale424B3,
         form25: fl.form25, dereg: fl.dereg, bankruptcy: fl.bankruptcy, effectLast: fl.effectLast,
       },
     });
@@ -363,6 +388,9 @@ module.exports = async (req, res) => {
       timing, timingWindows,
       matched, cautions,
       partial, dataGaps,
+      // Company profile for the lead feed / CSV (all from the submissions
+      // object already fetched above — no extra request).
+      profile: { name: sub.name || "", phone: sub.phone || "", country: countryOf(sub), region: hqRegion(sub), industry: sub.sicDescription || "" },
       signals: {
         analysts, institutionalPct: instPct, advDollars, avgVolume: avgVol, price,
         publicSinceDays: publicDays != null ? Math.round(publicDays) : null, firstFiled: firstFiled || null,

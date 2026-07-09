@@ -37,12 +37,18 @@ function parseName(dn) {
   return { company: rest.trim(), tickers, cik: cikM ? cikM[1] : "" };
 }
 
+// items[] alone can't tell a CEO/CFO appointment from a director election, or a
+// cash placement from a note conversion, or a live deficiency from a cure —
+// that needs the filing text (done per-lead in signals.js at score time). So
+// the ambiguous buckets are labelled honestly and flagged `unverified`; the
+// score/report resolve them. Each event carries its filing URL for a one-click
+// check. (Measured: only ~1 in 5 Item 5.02s is a CXO appointment.)
 const BUCKETS8K = [
-  { item: "3.01", bucket: "deficiency", label: "Listing deficiency", why: "Exchange deficiency notice — 180-day clock, board-sanctioned urgency to lift the stock" },
-  { item: "5.02", bucket: "officer", label: "Officer/board change", why: "Leadership change — a new CFO/CEO reviews vendors and owns the IR budget in their first 90 days" },
+  { item: "3.01", bucket: "deficiency", label: "Listing 8-K (3.01)", why: "Item 3.01 — usually a listing-deficiency notice (180-day clock, board-visible urgency), but also covers a compliance-regained notice or a voluntary exchange transfer. Verify it is a live deficiency.", unverified: true },
+  { item: "5.02", bucket: "officer", label: "Officer/board 8-K (5.02)", why: "Officer OR board change (Item 5.02) — ~1 in 5 is a CEO/CFO appointment (owns the IR budget, most receptive in the first ~100 days); the rest are director elections, retirements or comp changes. Open the filing or score the lead to confirm.", unverified: true },
   { item: "4.01", bucket: "auditor", label: "Auditor change", why: "Auditor change — governance story to manage; often precedes uplisting or cleanup" },
   { item: "4.02", bucket: "restatement", label: "Restatement", why: "Restatement — credibility repair requires proactive investor communication" },
-  { item: "3.02", bucket: "raised", label: "Unregistered sale (raise closed)", why: "Just took in private money — fresh cash plus new investors owed a visibility story" },
+  { item: "3.02", bucket: "raised", label: "Unregistered sale (8-K 3.02)", why: "Private placement OR a note conversion / shares-for-services — may be fresh cash, may be zero proceeds. Confirm the deal is cash before treating as funded.", unverified: true },
   { item: "1.03", bucket: "distress", label: "Bankruptcy filing", why: "Chapter 11 — usually a disqualifier now, watchlist for post-emergence relaunch" },
   { item: "5.03", bucket: "split", label: "Charter amendment / split", why: "Charter amendment — often a reverse split prepping an uplisting or compliance fix" },
 ];
@@ -80,7 +86,7 @@ module.exports = async (req, res) => {
       bucket: bucketDef.bucket, label: bucketDef.label, why: bucketDef.why,
       company: p.company, tickers: p.tickers, ticker: p.tickers[0] || "",
       cik: p.cik, form: form || src.form || "", items: src.items || [],
-      date: src.file_date || "",
+      date: src.file_date || "", unverified: !!bucketDef.unverified,
       url: accNoDash ? "https://www.sec.gov/Archives/edgar/data/" + parseInt(p.cik, 10) + "/" + accNoDash + "/" : "",
       state: (src.biz_states || [])[0] || "",
     });

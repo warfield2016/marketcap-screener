@@ -22,14 +22,20 @@ async function analysts(ticker, res) {
     fetchT("https://api.nasdaq.com/api/analyst/" + T + "/targetprice", { headers: NH }, 10000).then((r) => (r.ok ? r.json() : null)).catch(() => null),
   ]);
   const rd = (ratR || {}).data || null;
-  // "Symbol not exists" = data gap (null), NOT confirmed zero coverage.
-  const notExists = /not exist|not found/i.test(JSON.stringify(((ratR || {}).status || {}).bCodeMessage || ""));
+  const st = (ratR || {}).status || {};
+  // A HTTP 200 body can STILL be an error (rate-limit, generic failure, or
+  // "Symbol not exists.") carrying data:null — NASDAQ puts the real status in
+  // the body. Only a clean rCode:200 with no coded error proves a genuine
+  // "0 analysts"; an unknown symbol (rCode 400), a throttle, or an empty body
+  // is a DATA GAP -> count stays null. A fabricated zero here would hand the
+  // lead score a false +14 "zero coverage" (and +8 more if it has revenue).
+  const statusErr = (st.rCode != null && st.rCode !== 200) || (st.bCodeMessage != null && JSON.stringify(st.bCodeMessage) !== "[]") || !!st.developerMessage;
   let count = null;
   if (rd) {
     if (Array.isArray(rd.brokerNames) && rd.brokerNames.length) count = rd.brokerNames.length;
     else { const m = String(rd.ratingsSummary || "").match(/based on (\d+) analyst/i); if (m) count = +m[1]; }
     if (count == null && rd.ratingsSummary === null && !rd.meanRatingType) count = 0;
-  } else if (ratR && !notExists) count = 0; // known symbol, no analyst data = uncovered
+  } else if (ratR && st.rCode === 200 && !statusErr) count = 0; // valid symbol, clean status, no ratings = genuinely uncovered
   const td = ((tgtR || {}).data || {}).consensusOverview || {};
   res.setHeader("Cache-Control", "s-maxage=86400, stale-while-revalidate=172800");
   return res.status(200).json({

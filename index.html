@@ -130,7 +130,7 @@ function render(){
   const numCols={MarketCap_Display:1,_cash:1,_liab:1,_score:1,_short:1,_analysts:1,_inst:1};
   thead.innerHTML="<tr>"+COLS.map(([k,l])=>'<th data-k="'+k+'" class="'+(numCols[k]?"num":"")+'">'+l+"</th>").join("")+"</tr>";
   tb.innerHTML=rows.map(r=>{const e=ENR[r.Symbol]||{};return "<tr>"+COLS.map(([k])=>{
-    if(k==="Symbol") return '<td><a href="'+(r.NasdaqURL||"#")+'" target="_blank" rel="noopener">'+r.Symbol+"</a></td>";
+    if(k==="Symbol"){const sym=String(r.Symbol||"").replace(/&/g,"&amp;").replace(/</g,"&lt;");const href=/^https?:\/\//i.test(r.NasdaqURL||"")?String(r.NasdaqURL).replace(/"/g,"&quot;").replace(/</g,"&lt;"):"#";return '<td><a href="'+href+'" target="_blank" rel="noopener">'+sym+"</a></td>";}
     if(k==="MarketCap_Display") return '<td class="num">'+(r.MarketCap_Display||"")+"</td>";
     if(k==="_report") return '<td><a href="/report.html?t='+encodeURIComponent(r.Symbol)+'" target="_blank" rel="noopener">open ↗</a></td>';
     if(k==="_phone") return "<td>"+String(e.phone||"").replace(/</g,"&lt;")+"</td>";

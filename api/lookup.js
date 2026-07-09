@@ -58,6 +58,28 @@ function getConcept(facts, def) {
   }
   return [null, null];
 }
+// Operating cash-flow burn WITH its true period length. runway must annualize
+// from the actual span: a company that has only filed 10-Qs exposes a 3-month
+// (or YTD) OCF, and dividing that by 12 as if annual overstates runway ~4x for
+// exactly this app's microcap / recent-IPO universe.
+function latestBurn(facts) {
+  const f = facts.facts || {};
+  for (const [tax, nm] of [["us-gaap", "NetCashProvidedByUsedInOperatingActivities"], ["ifrs-full", "CashFlowsFromUsedInOperatingActivities"]]) {
+    const node = (f[tax] || {})[nm]; if (!node) continue;
+    const [arr] = pickUnits(node); if (!arr) continue;
+    let best = null;
+    for (const x of arr) {
+      if (!x.end || !x.start || x.val == null) continue;
+      const days = (Date.parse(x.end) - Date.parse(x.start)) / 86400000;
+      if (days < 25) continue; // skip degenerate/instant spans
+      // Prefer the latest period end; at a tie prefer the longer span (a
+      // 12-month FY over a same-dated 3-month Q4), then the later-filed value.
+      if (!best || x.end > best.end || (x.end === best.end && (days > best.days || (days === best.days && (x.filed || "") > (best.filed || ""))))) best = { val: x.val, end: x.end, days, filed: x.filed || "" };
+    }
+    if (best) return best;
+  }
+  return null;
+}
 function sharesOut(facts) {
   const f = facts.facts || {};
   const cands = [["dei", "EntityCommonStockSharesOutstanding"], ["us-gaap", "CommonStockSharesOutstanding"], ["us-gaap", "CommonStockSharesIssued"], ["us-gaap", "WeightedAverageNumberOfDilutedSharesOutstanding"], ["us-gaap", "WeightedAverageNumberOfSharesOutstandingBasic"]];
@@ -114,8 +136,14 @@ module.exports = async (req, res) => {
     const addr = ((sub.addresses || {}).business) || {};
     const fin = {}; let cur = "USD";
     for (const k in C) { const [v, c] = getConcept(facts, C[k]); fin[k] = v; if (c && k === "Cash") cur = c; }
+    // Runway from the actual burn period (not a naive /12), skipping a stale
+    // (>~18mo) cash-flow fact that would divide current cash by an old rate.
     let runway = null;
-    if (fin.Cash != null && fin.OpCashFlow != null && fin.OpCashFlow < 0) runway = +(fin.Cash / (Math.abs(fin.OpCashFlow) / 12)).toFixed(1);
+    const burn = latestBurn(facts);
+    if (fin.Cash != null && burn && burn.val < 0 && within(burn.end, 550)) {
+      const months = burn.days / 30.44;
+      runway = +(fin.Cash / (Math.abs(burn.val) / months)).toFixed(1);
+    }
     const fl = scanFilings(sub);
     const q = quote || { price: "", marketCap: "" };
     const shares = sharesOut(facts);
