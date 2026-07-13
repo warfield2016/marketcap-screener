@@ -247,7 +247,8 @@ function render(){
 }
 async function enrichLeads(){
   const list=companies().filter(c=>c.ticker&&CAPMAP[c.ticker]);
-  const tickers=[...new Set(list.map(c=>c.ticker))].filter(t=>{const s=SCORES[t];return !s||s.score==null||s.scoreErr||s.irVerdict==null;}).slice(0,60);
+  // No cap: every visible company enriches (already-cached ones skip).
+  const tickers=[...new Set(list.map(c=>c.ticker))].filter(t=>{const s=SCORES[t];return !s||s.score==null||s.scoreErr||s.irVerdict==null;});
   if(!tickers.length){$('#status').textContent='All visible leads already enriched (cached for today).';SORTBY='score';render();return;}
   const btn=$('#score');btn.disabled=true;let done=0,failed=0;
   const one=async(t)=>{
@@ -272,6 +273,7 @@ async function enrichLeads(){
     // this daily cache key.
     SCORES[t]=Object.assign(SCORES[t]||{},patch);
     done++;if(done%3===0||done===tickers.length){$('#status').textContent='Enriching '+done+'/'+tickers.length+' leads…';render();}
+    if(done%20===0)saveScores(); // survive tab closes mid-run
   };
   const CONC=4;let idx=0;
   await Promise.all(Array.from({length:Math.min(CONC,tickers.length)},async()=>{while(idx<tickers.length){const t=tickers[idx++];await one(t);}}));

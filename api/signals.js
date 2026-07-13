@@ -7,10 +7,19 @@
 const { computeScore } = require("../lib/score.js");
 const SEC_H = { "User-Agent": "MarketCapScreener/1.0 (contact@example.com)", "Accept": "application/json" };
 const NH = { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/124 Safari/537.36", "Accept": "application/json", "Origin": "https://www.nasdaq.com", "Referer": "https://www.nasdaq.com/" };
-let TMAP = null;
+let TMAP = null, TMAPX = null;
 async function fetchT(url, opts, ms) { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms || 12000); try { return await fetch(url, Object.assign({ signal: c.signal }, opts || {})); } finally { clearTimeout(t); } }
 async function jget(url, ms) { const r = await fetchT(url, { headers: SEC_H }, ms); if (!r.ok) { const e = new Error("HTTP " + r.status); e.status = r.status; throw e; } return r.json(); }
 async function tmap() { if (TMAP) return TMAP; const d = await jget("https://www.sec.gov/files/company_tickers.json", 12000); const m = {}; for (const k in d) { const t = (d[k].ticker || "").toUpperCase(); if (t) m[t] = d[k].cik_str; } TMAP = m; return m; }
+// Ticker -> listing venue ("Nasdaq"/"NYSE"/"OTC"/"CBOE") from SEC's own map.
+// OTC filers ARE SEC-reporting companies (1,400+) — a confirmed slice of the
+// ICP that NASDAQ-sourced endpoints can't see at all. Cached across warm starts.
+async function tmapExchange() {
+  if (TMAPX) return TMAPX;
+  try { const d = await jget("https://www.sec.gov/files/company_tickers_exchange.json", 12000); const m = {}; for (const r of d.data || []) if (r[2]) m[String(r[2]).toUpperCase()] = r[3] || ""; TMAPX = m; }
+  catch (e) { TMAPX = {}; }
+  return TMAPX;
+}
 const norm = (s) => (s || "").toUpperCase().trim().replace(/[\/.]/g, "-");
 // SEC uses dash class-share form (BF-B); api.nasdaq.com wants dots (BF.B).
 const nasdaqSym = (s) => s.replace(/-/g, ".");
@@ -169,6 +178,40 @@ async function classify502(cikNum, acc, doc) {
     if (/director/i.test(t)) return "director-only";
     return "unknown";
   } catch (e) { return "unknown"; }
+}
+// Foreign private issuers file 20-F/40-F/6-K instead of 10-K/10-Q/8-K, so the
+// 8-K item scanner is blind to their triggers. 3 of 9 review companies
+// (2026-07 ICP review) were FPIs — this is a measured hole, not a corner case.
+function isFPI(sub) {
+  const forms = (((sub.filings || {}).recent) || {}).form || [];
+  let fpi = 0, dom = 0;
+  for (let i = 0; i < forms.length && i < 300; i++) {
+    const u = (forms[i] || "").toUpperCase();
+    if (u === "6-K" || u.startsWith("20-F") || u.startsWith("40-F")) fpi++;
+    else if (u === "8-K" || u.startsWith("10-K") || u.startsWith("10-Q")) dom++;
+  }
+  return fpi >= 2 && fpi > dom;
+}
+// 6-K trigger equivalents via company-scoped EDGAR full-text search. Query
+// phrases validated live against known foreign-issuer examples:
+// each returned the exact known deficiency/officer events with dates. 6-Ks are
+// short press-release furnishings, so phrase co-occurrence within one filing
+// is meaningful evidence (unlike a 200-page 10-K). Failures surface via the
+// fts() {error:true} sentinel and are reported as dataGaps, never as zeros.
+async function fpiTriggers(cik10) {
+  const [defQ, hireCeo, hireCfo, exitCeo] = await Promise.all([
+    fts(cik10, '"minimum bid price"', "6-K", 760),
+    fts(cik10, '"appointed" "chief executive officer"', "6-K", 400),
+    fts(cik10, '"appointed" "chief financial officer"', "6-K", 400),
+    fts(cik10, '"resignation" "chief executive officer"', "6-K", 400),
+  ]);
+  const hireDate = [hireCeo, hireCfo].filter((q) => q.hit && q.date).map((q) => q.date).sort().pop() || "";
+  return {
+    deficiency: defQ.hit ? defQ.date : "",
+    officerClass: hireDate ? "cxo-hire" : (exitCeo.hit && exitCeo.date ? "cxo-exit" : null),
+    officerDate: hireDate || (exitCeo.hit ? exitCeo.date : ""),
+    error: !!(defQ.error || hireCeo.error || hireCfo.error || exitCeo.error),
+  };
 }
 // Live shelf: any S-3/F-3 (incl. /A) within ~3 years.
 function hasShelf(sub) {
@@ -333,10 +376,39 @@ module.exports = async (req, res) => {
     const shelf = hasShelf(sub);
     const goingConcern = !gc.error && gc.hit ? gc.date : null;
     const toxicFin = !toxic.error && toxic.hit ? toxic.date : null;
+    const assumptions = [];
+
+    // ---- FPI: scan 6-Ks for the triggers 8-K items can't see ----
+    const fpi = isFPI(sub);
+    let fpiOfficerClass = null;
+    if (fpi) {
+      const ft = await fpiTriggers(cik10);
+      if (ft.error) dataGaps.push("FPI 6-K trigger scan partial (EDGAR search unavailable)");
+      if (!fl.deficiency && ft.deficiency) fl.deficiency = ft.deficiency;
+      if (!fl.officerChangeLast && ft.officerDate) { fl.officerChangeLast = ft.officerDate; fpiOfficerClass = ft.officerClass; }
+      assumptions.push("Foreign private issuer (20-F/6-K filer) — triggers scanned via 6-K full-text; 8-K item codes unavailable");
+    }
+
+    // ---- Deficiency cure: a regained-compliance notice newer than the
+    // deficiency means the 180-day clock stopped — keeping the trigger alive
+    // would rank an already-cured company as urgent (Track A item 7).
+    let deficiencyCured = "";
+    if (fl.deficiency) {
+      const cure = await fts(cik10, '"regained compliance"', fpi ? "6-K" : "8-K", 800);
+      if (!cure.error && cure.hit && cure.date > fl.deficiency) {
+        deficiencyCured = cure.date;
+        fl.deficiency = "";
+        assumptions.push("Listing deficiency suppressed — compliance regained " + deficiencyCured);
+      }
+    }
+
     // Classify the latest 5.02 before letting it score (one extra SEC fetch).
-    const officer502 = (fl.officerChangeLast && daysAgo(fl.officerChangeLast) <= 400)
-      ? await classify502(parseInt(cik10, 10), fl.officerChangeAcc, fl.officerChangeDoc)
-      : null;
+    // FPIs have no 8-K to classify — their class comes from the 6-K scan.
+    const officer502 = fpi
+      ? (fl.officerChangeLast && daysAgo(fl.officerChangeLast) <= 400 ? fpiOfficerClass : null)
+      : ((fl.officerChangeLast && daysAgo(fl.officerChangeLast) <= 400)
+        ? await classify502(parseInt(cik10, 10), fl.officerChangeAcc, fl.officerChangeDoc)
+        : null);
     // (SPAC gate now lives in lib/score.js — SIC 6770 → Avoid.)
 
     // ---- Newly public ----
@@ -350,6 +422,15 @@ module.exports = async (req, res) => {
     // data:null means EITHER "no coverage" or "symbol unknown to NASDAQ" —
     // only trust it as zero when the summary endpoint proves the symbol exists.
     else if (anR && sumR && sumR.data) analysts = 0;
+    // OTC filers never resolve on NASDAQ endpoints, which used to blank the
+    // whole visibility axis (a known IR buyer scored 2/100 this way).
+    // OTC listing itself is strong evidence of zero sell-side coverage —
+    // presume 0 with an explicit assumption note, never silently.
+    const exchange = (await tmapExchange().catch(() => ({})))[ticker] || "";
+    if (exchange === "OTC" && analysts == null) {
+      analysts = 0;
+      assumptions.push("OTC-listed — sell-side coverage presumed zero (NASDAQ endpoints don't cover OTC symbols)");
+    }
     let instPct = null;
     if (instR && instR.data && instR.data.ownershipSummary) instPct = numf((instR.data.ownershipSummary.SharesOutstandingPCT || {}).value);
     let avgVol = null, price = hintPrice;
@@ -387,10 +468,10 @@ module.exports = async (req, res) => {
       ability, abilityNotes,
       timing, timingWindows,
       matched, cautions,
-      partial, dataGaps,
+      partial, dataGaps, assumptions,
       // Company profile for the lead feed / CSV (all from the submissions
       // object already fetched above — no extra request).
-      profile: { name: sub.name || "", phone: sub.phone || "", country: countryOf(sub), region: hqRegion(sub), industry: sub.sicDescription || "" },
+      profile: { name: sub.name || "", phone: sub.phone || "", country: countryOf(sub), region: hqRegion(sub), industry: sub.sicDescription || "", exchange: exchange || null, fpi },
       signals: {
         analysts, institutionalPct: instPct, advDollars, avgVolume: avgVol, price,
         publicSinceDays: publicDays != null ? Math.round(publicDays) : null, firstFiled: firstFiled || null,
@@ -401,7 +482,7 @@ module.exports = async (req, res) => {
         shelfS3: shelf || null, effectNotice: fl.effectLast || null,
         publicFloat, babyShelf,
         dilutionYoYpct: dilutionYoY, reverseSplit, sharesOutstanding: sharesLatest,
-        deficiency8K301: fl.deficiency || null, restatement8K402: fl.restatement || null,
+        deficiency8K301: fl.deficiency || null, deficiencyCured: deficiencyCured || null, restatement8K402: fl.restatement || null,
         auditorChange8K401: fl.auditorChange || null,
         officerChanges24mo: fl.officerChange, lastOfficerChange: fl.officerChangeLast || null,
         officer502Class: officer502,

@@ -228,14 +228,76 @@ async function visibility(ticker, res, req) {
   });
 }
 
-const KINDS = { analysts, inst, short, volume, visibility };
+// ---- company profile (website/description) ----
+// SEC submissions almost never carry a website ("no website on file"), which
+// blanks the CRM website column and starves email-finder enrichment of
+// domains; NASDAQ's company-profile has CompanyUrl for most listed issuers.
+async function profile(ticker, res) {
+  const r = await fetchT("https://api.nasdaq.com/api/company/" + nasdaqSym(ticker) + "/company-profile", { headers: NH }, 10000);
+  if (!r.ok) { const e = new Error("upstream HTTP " + r.status); e.status = r.status; throw e; }
+  const body = (await r.json()) || {};
+  const st = body.status || {};
+  const statusErr = (st.rCode != null && st.rCode !== 200) || (st.bCodeMessage != null && JSON.stringify(st.bCodeMessage) !== "[]") || !!st.developerMessage;
+  const d = body.data || {};
+  const val = (k) => { const v = d[k]; return (v && typeof v === "object" ? v.value : v) || null; };
+  res.setHeader("Cache-Control", "s-maxage=86400, stale-while-revalidate=604800");
+  return res.status(200).json({
+    ticker, website: val("CompanyUrl"), description: val("CompanyDescription"),
+    industry: val("Industry"), sector: val("Sector"), address: val("Address"),
+    phone: val("Phone"), dataGap: statusErr || !body.data ? "nasdaq profile unavailable" : null,
+    source: "api.nasdaq.com company-profile",
+  });
+}
+
+// ---- whole-market short interest (FINRA consolidated, bulk) ----
+// One response covers every listed symbol, so the screener can fill 2,000+
+// rows in a single request instead of a per-ticker NASDAQ fan-out (which was
+// capped at 30/click and would take ~an hour and get throttled at scale).
+// FINRA publishes this bi-monthly — cache hard. Same source as cron.js.
+async function shortBulk(res) {
+  const base = "https://api.finra.org";
+  const deadline = Date.now() + 40000; // inside the 60s maxDuration
+  const pr = await fetchT(base + "/partitions/group/otcMarket/name/consolidatedShortInterest", { headers: { Accept: "application/json" } }, 15000);
+  if (!pr.ok) { const e = new Error("finra partitions HTTP " + pr.status); e.status = pr.status; throw e; }
+  const pj = await pr.json();
+  let latest = "";
+  for (const p of (pj.availablePartitions || pj.partitions || [])) {
+    const v = Array.isArray(p.partitions) ? p.partitions[0] : (p.partitionFields || {}).settlementDate || p.settlementDate || "";
+    if (v > latest) latest = v;
+  }
+  if (!latest) throw new Error("finra: no partitions found");
+  const rows = [];
+  let truncated = false;
+  for (let offset = 0; offset < 200000; offset += 5000) {
+    const left = deadline - Date.now();
+    if (left < 8000) { truncated = true; break; }
+    const dr = await fetchT(base + "/data/group/otcMarket/name/consolidatedShortInterest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ limit: 5000, offset, fields: ["symbolCode", "currentShortPositionQuantity", "averageDailyVolumeQuantity", "daysToCoverQuantity"], compareFilters: [{ fieldName: "settlementDate", fieldValue: latest, compareType: "EQUAL" }] }),
+    }, Math.min(30000, left - 3000));
+    if (!dr.ok) { if (offset === 0) { const e = new Error("finra data HTTP " + dr.status); e.status = dr.status; throw e; } truncated = true; break; }
+    const page = await dr.json();
+    if (!Array.isArray(page)) break;
+    for (const r of page) rows.push({ t: (r.symbolCode || "").toUpperCase(), short: r.currentShortPositionQuantity != null ? +r.currentShortPositionQuantity : null, adv: r.averageDailyVolumeQuantity != null ? +r.averageDailyVolumeQuantity : null, dtc: r.daysToCoverQuantity != null ? +r.daysToCoverQuantity : null });
+    if (page.length < 5000) break;
+  }
+  res.setHeader("Cache-Control", "s-maxage=21600, stale-while-revalidate=86400");
+  return res.status(200).json({ settlementDate: latest, count: rows.length, truncated, rows, source: "FINRA consolidated short interest (bi-monthly)" });
+}
+
+const KINDS = { analysts, inst, short, volume, visibility, profile };
 
 module.exports = async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   const q = req.query || {};
   const kind = String(q.kind || "").toLowerCase();
+  if (kind === "shortbulk") {
+    try { return await shortBulk(res); }
+    catch (e) { return res.status(502).json({ error: "shortbulk failed", detail: String((e && e.message) || e) }); }
+  }
   const ticker = norm((q.ticker || q.tickers || "").toString().split(",")[0]);
-  if (!KINDS[kind]) return res.status(400).json({ error: "pass ?kind=analysts|inst|short|volume|visibility" });
+  if (!KINDS[kind]) return res.status(400).json({ error: "pass ?kind=analysts|inst|short|volume|visibility|profile|shortbulk" });
   if (!ticker) return res.status(400).json({ error: "pass ?ticker=SYMBOL" });
   try { return await KINDS[kind](ticker, res, req); }
   catch (e) { return res.status(502).json({ error: kind + " failed", detail: String((e && e.message) || e) }); }

@@ -19,6 +19,7 @@ const REWRITES = {
   "/api/deficient": ["/api/lists", { kind: "deficient" }],
   "/api/ipos": ["/api/lists", { kind: "ipos" }],
   "/api/visibility": ["/api/market", { kind: "visibility" }],
+  "/api/profile": ["/api/market", { kind: "profile" }],
 };
 
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml" };

@@ -26,6 +26,12 @@
   .status{margin:12px 0 0;color:var(--muted);font-size:14px;min-height:20px}
   .summary{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 0}
   .chip{background:var(--chip);border-radius:999px;padding:4px 11px;font-size:12px;color:#334155}
+  #colchips{display:flex;flex-wrap:wrap;gap:5px}
+  #colchips .chip{cursor:pointer;user-select:none;border:1px solid var(--line)}
+  #colchips .chip.off{opacity:.4;text-decoration:line-through}
+  body.dark .chip{color:#cbd5e1}
+  /* draggable column widths (native CSS resize on header cells) */
+  #tbl th{resize:horizontal;overflow:hidden;min-width:36px}
   .toolbar{display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap}
   input[type=search]{padding:8px 10px;border:1px solid var(--line);border-radius:8px;min-width:240px}
   .tablewrap{max-height:62vh;overflow:auto;border:1px solid var(--line);border-radius:10px;margin-top:10px}
@@ -101,8 +107,20 @@
       <button id="dl" class="ghost">Download CSV</button>
       <span id="enrichStatus" class="note" style="margin:0"></span>
     </div>
+    <div class="toolbar" style="margin-top:8px;align-items:center">
+      <span class="note" style="margin:0">Columns (click to hide/show):</span>
+      <div id="colchips"></div>
+      <label class="note" style="margin:0 0 0 auto">Rows
+        <select id="rowcap">
+          <option value="100">100</option><option value="250">250</option>
+          <option value="500">500</option><option value="1000">1000</option>
+          <option value="all" selected>All</option>
+        </select>
+      </label>
+      <span id="rowNote" class="note" style="margin:0"></span>
+    </div>
     <div class="tablewrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
-    <div class="note">Market cap, sector, industry and IPO year come from NASDAQ. <b>Score IR-fit</b> ranks the shown rows (up to 150, in parallel) by <i>Need &times; Ability-to-pay</i> &mdash; coverage gap, institutional gap, liquidity, trigger events, cash &mdash; and fills the Cov / Inst% columns; hover a score for the reasons, &ldquo;Avoid&rdquo; = hard disqualifier. <b>Enrich shown</b> pulls phone, cash and liabilities from SEC (up to 60). Check the <a href="/leads.html">Lead Feed</a> for this week&rsquo;s trigger events across the whole market.</div>
+    <div class="note">Market cap, sector, industry and IPO year come from NASDAQ. <b>Score IR-fit</b> ranks <b>all shown rows</b> (4 in parallel, skipping rows already scored today &mdash; a 2,000-row band takes ~20&ndash;25 min on the first run, then it&rsquo;s cached; progress saves as it goes, so you can close the tab and resume) by <i>Need &times; Ability-to-pay</i> and fills the Cov / Inst% columns; hover a score for the reasons, &ldquo;Avoid&rdquo; = hard disqualifier. <b>Enrich shown</b> pulls phone, cash and liabilities from SEC for all shown rows. <b>Short interest</b> fills every shown row from one market-wide FINRA pull (seconds). Check the <a href="/leads.html">Lead Feed</a> for this week&rsquo;s trigger events across the whole market.</div>
   </div>
 </div>
 <script>
@@ -110,6 +128,24 @@ const $=s=>document.querySelector(s);
 let DATA=[], sortKey="MarketCap", sortDir=-1;
 const ENR={};
 const COLS=[["Symbol","Symbol"],["Company","Company"],["Exchange","Exch"],["MarketCap_Display","Mkt Cap"],["LastSale","Last"],["Sector","Sector"],["Industry","Industry"],["Country","Country"],["IPOYear","IPO"],["_score","IR-fit"],["_analysts","Cov"],["_inst","Inst%"],["_short","Short"],["_phone","Phone"],["_cash","Cash"],["_liab","Liabilities"],["_report","Report"]];
+// Adjustable view: hidden columns + displayed-row cap, persisted per browser.
+// Display-only — CSV export and the enrich/score/short actions always cover
+// every filtered row and every column, visible or not.
+let HIDDEN=new Set(); try{HIDDEN=new Set(JSON.parse(localStorage.getItem("colsHidden")||"[]"));}catch(e){}
+let ROWCAP=localStorage.getItem("rowCap")||"all";
+const visCols=()=>COLS.filter(([k])=>!HIDDEN.has(k));
+// The filtered + currently-sorted rows — single source for the table AND the CSV.
+function shownRows(){
+  const q=($("#search").value||"").toLowerCase();
+  const rows=DATA.filter(r=>!q||[r.Symbol,r.Company,r.Sector,r.Industry,r.Country].join(" ").toLowerCase().includes(q));
+  rows.sort((a,b)=>{let A=gv(a,sortKey),B=gv(b,sortKey);const an=typeof A==="number",bn=typeof B==="number";if(an||bn){A=an?A:-Infinity;B=bn?B:-Infinity;return (A-B)*sortDir;}return String(A==null?"":A).localeCompare(String(B==null?"":B))*sortDir;});
+  return rows;
+}
+function renderColChips(){
+  const el=$("#colchips"); if(!el)return;
+  el.innerHTML=COLS.filter(([k])=>k!=="Symbol").map(([k,l])=>'<span class="chip'+(HIDDEN.has(k)?" off":"")+'" data-k="'+k+'">'+l+"</span>").join("");
+  el.querySelectorAll(".chip").forEach(c=>c.onclick=()=>{const k=c.dataset.k;if(HIDDEN.has(k))HIDDEN.delete(k);else HIDDEN.add(k);try{localStorage.setItem("colsHidden",JSON.stringify([...HIDDEN]));}catch(e){}renderColChips();render();});
+}
 function fmtUSD(v){v=+v;const a=Math.abs(v),s=v<0?"-":"";if(a>=1e9)return s+"$"+(a/1e9).toFixed(2)+"B";if(a>=1e6)return s+"$"+(a/1e6).toFixed(1)+"M";if(a>=1e3)return s+"$"+Math.round(a).toLocaleString();return s+"$"+a;}
 function fmtSh(v){v=+v;const a=Math.abs(v);if(a>=1e9)return (v/1e9).toFixed(2)+"B";if(a>=1e6)return (v/1e6).toFixed(1)+"M";if(a>=1e3)return Math.round(v/1e3)+"K";return ""+v;}
 function gv(r,k){const e=ENR[r.Symbol]||{};if(k==="_cash")return e.cash;if(k==="_liab")return e.liab;if(k==="_score")return e.score;if(k==="_short")return e.short;if(k==="_phone")return e.phone||"";if(k==="_analysts")return e.analysts;if(k==="_inst")return e.inst;return r[k];}
@@ -123,13 +159,14 @@ function chips(m){
   add(m.count+" companies"); add("$"+m.minM+"M–$"+m.maxM+"M"); add(m.exchanges.join(" · ")); if(m.sector) add(m.sector);
 }
 function render(){
-  const q=($("#search").value||"").toLowerCase();
-  let rows=DATA.filter(r=>!q||[r.Symbol,r.Company,r.Sector,r.Industry,r.Country].join(" ").toLowerCase().includes(q));
-  rows.sort((a,b)=>{let A=gv(a,sortKey),B=gv(b,sortKey);const an=typeof A==="number",bn=typeof B==="number";if(an||bn){A=an?A:-Infinity;B=bn?B:-Infinity;return (A-B)*sortDir;}return String(A==null?"":A).localeCompare(String(B==null?"":B))*sortDir;});
+  const all=shownRows();
+  const rows=ROWCAP==="all"?all:all.slice(0,parseInt(ROWCAP,10)||all.length);
+  const rn=$("#rowNote"); if(rn)rn.textContent=rows.length<all.length?("showing "+rows.length+" of "+all.length+" rows — CSV and the action buttons still cover all "+all.length):"";
   const thead=$("#tbl thead"), tb=$("#tbl tbody");
   const numCols={MarketCap_Display:1,_cash:1,_liab:1,_score:1,_short:1,_analysts:1,_inst:1};
-  thead.innerHTML="<tr>"+COLS.map(([k,l])=>'<th data-k="'+k+'" class="'+(numCols[k]?"num":"")+'">'+l+"</th>").join("")+"</tr>";
-  tb.innerHTML=rows.map(r=>{const e=ENR[r.Symbol]||{};return "<tr>"+COLS.map(([k])=>{
+  const VC=visCols();
+  thead.innerHTML="<tr>"+VC.map(([k,l])=>'<th data-k="'+k+'" class="'+(numCols[k]?"num":"")+'">'+l+"</th>").join("")+"</tr>";
+  tb.innerHTML=rows.map(r=>{const e=ENR[r.Symbol]||{};return "<tr>"+VC.map(([k])=>{
     if(k==="Symbol"){const sym=String(r.Symbol||"").replace(/&/g,"&amp;").replace(/</g,"&lt;");const href=/^https?:\/\//i.test(r.NasdaqURL||"")?String(r.NasdaqURL).replace(/"/g,"&quot;").replace(/</g,"&lt;"):"#";return '<td><a href="'+href+'" target="_blank" rel="noopener">'+sym+"</a></td>";}
     if(k==="MarketCap_Display") return '<td class="num">'+(r.MarketCap_Display||"")+"</td>";
     if(k==="_report") return '<td><a href="/report.html?t='+encodeURIComponent(r.Symbol)+'" target="_blank" rel="noopener">open ↗</a></td>';
@@ -180,40 +217,52 @@ function download(){
     if(c==="Short_Shares")return e.short==null?"":e.short;
     if(c==="Days_to_Cover")return e.dtc==null?"":e.dtc;
     if(c==="Phone")return e.phone||"";if(c==="Cash")return e.cash==null?"":e.cash;if(c==="Liabilities")return e.liab==null?"":e.liab;return r[c];};
-  const guard=v=>{const s=String(v==null?"":v);return /^[=+\-@]/.test(s)?("'"+s):s;};
+  const guard=v=>{const s=String(v==null?"":v);return /^[=+\-@\t\r]/.test(s)?("'"+s):s;};
   const esc=v=>{const s=guard(v);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;};
-  const lines=[cols.join(",")].concat(DATA.map(r=>cols.map(c=>esc(val(r,c))).join(",")));
+  // Export exactly what's presented: the filtered rows in the current sort
+  // order — but ALWAYS every column (hidden ones and raw values included).
+  const lines=[cols.join(",")].concat(shownRows().map(r=>cols.map(c=>esc(val(r,c))).join(",")));
   const blob=new Blob([lines.join("\n")],{type:"text/csv"});
   const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
   a.download="nasdaq_screen_"+$("#min").value+"-"+$("#max").value+"M.csv"; a.click();
 }
 async function enrichShown(){
   const q=($("#search").value||"").toLowerCase();
-  const rows=DATA.filter(r=>!q||[r.Symbol,r.Company,r.Sector,r.Industry,r.Country].join(" ").toLowerCase().includes(q)).slice(0,60);
+  const rows=DATA.filter(r=>!q||[r.Symbol,r.Company,r.Sector,r.Industry,r.Country].join(" ").toLowerCase().includes(q));
   if(!rows.length)return;
-  const btn=$("#enrich"); btn.disabled=true; let done=0;
-  for(const r of rows){
-    if(!ENR[r.Symbol]) ENR[r.Symbol]={};
-    if(ENR[r.Symbol].phone===undefined){
-      try{const resp=await fetch("/api/lookup?ticker="+encodeURIComponent(r.Symbol));
-        if(resp.ok){const d=await resp.json();const f=d.financials||{};Object.assign(ENR[r.Symbol],{phone:d.phone||"",cash:(f.Cash==null?null:+f.Cash),liab:(f.TotalLiabilities==null?null:+f.TotalLiabilities)});}
-        else Object.assign(ENR[r.Symbol],{phone:"",cash:null,liab:null});
-      }catch(e){Object.assign(ENR[r.Symbol],{phone:"",cash:null,liab:null});}
-      await new Promise(s=>setTimeout(s,160));
-    }
-    done++; $("#enrichStatus").textContent="Enriching "+done+"/"+rows.length+"…"; render();
-  }
+  const btn=$("#enrich"); btn.disabled=true;
+  // No row cap: process EVERY shown row, skipping ones already cached today,
+  // 4 in parallel. Repeat clicks resume where a closed tab left off.
+  const todo=rows.filter(r=>{if(!ENR[r.Symbol])ENR[r.Symbol]={};return ENR[r.Symbol].phone===undefined;});
+  if(!todo.length){$("#enrichStatus").textContent="All "+rows.length+" shown rows already enriched (cached for today).";btn.disabled=false;return;}
+  const eta=todo.length>200?" (~"+Math.max(1,Math.round(todo.length/150))+" min — leave the tab open, progress saves as it goes)":"";
+  $("#enrichStatus").textContent="Enriching "+todo.length+" rows"+eta+"…";
+  let done=0;
+  const one=async(r)=>{
+    try{const resp=await fetch("/api/lookup?ticker="+encodeURIComponent(r.Symbol));
+      if(resp.ok){const d=await resp.json();const f=d.financials||{};Object.assign(ENR[r.Symbol],{phone:d.phone||"",cash:(f.Cash==null?null:+f.Cash),liab:(f.TotalLiabilities==null?null:+f.TotalLiabilities)});}
+      else Object.assign(ENR[r.Symbol],{phone:"",cash:null,liab:null});
+    }catch(e){Object.assign(ENR[r.Symbol],{phone:"",cash:null,liab:null});}
+    done++;
+    if(done%10===0||done===todo.length){$("#enrichStatus").textContent="Enriching "+done+"/"+todo.length+"…"; render();}
+    if(done%25===0)saveENR(); // survive tab closes mid-run
+  };
+  const CONC=4; let idx=0;
+  await Promise.all(Array.from({length:Math.min(CONC,todo.length)},async()=>{while(idx<todo.length){const r=todo[idx++];await one(r);await new Promise(s=>setTimeout(s,80));}}));
   saveENR();
-  $("#enrichStatus").textContent="Enriched "+done+"/"+rows.length+" — phone, cash, liabilities from SEC. Download CSV to keep it.";
+  $("#enrichStatus").textContent="Enriched "+done+"/"+todo.length+" — phone, cash, liabilities from SEC, all shown rows. Cached for today; Download CSV to keep it.";
   btn.disabled=false;
 }
 async function scoreShown(){
   const q=($("#search").value||"").toLowerCase();
   const all=DATA.filter(r=>!q||[r.Symbol,r.Company,r.Sector,r.Industry,r.Country].join(" ").toLowerCase().includes(q));
-  const rows=all.slice(0,150);
+  const rows=all; // no cap: every shown row is scoreable; cached rows skip below
   if(!rows.length)return;
   const btn=$("#score"); btn.disabled=true; let done=0, failed=0;
   const todo=rows.filter(r=>{if(!ENR[r.Symbol])ENR[r.Symbol]={};const e=ENR[r.Symbol];return e.score===undefined||e.scoreErr;});
+  if(!todo.length){$("#enrichStatus").textContent="All "+rows.length+" shown rows already scored (cached for today).";sortKey="_score";sortDir=-1;render();btn.disabled=false;return;}
+  const eta=todo.length>200?" (~"+Math.max(1,Math.round(todo.length/90))+" min at 4 in parallel — leave the tab open, progress saves as it goes)":"";
+  $("#enrichStatus").textContent="Scoring "+todo.length+" rows"+eta+"…";
   const scoreOne=async(r)=>{
     const e=ENR[r.Symbol];
     const price=parseFloat(String(r.LastSale||"").replace(/[^0-9.]/g,""));
@@ -228,35 +277,47 @@ async function scoreShown(){
         if(d.partial){e.scoreErr=true;failed++;}
       } else {delete e.score;e.scoreErr=true;failed++;}
     }catch(x){delete e.score;e.scoreErr=true;failed++;}
-    done++; if(done%3===0||done===todo.length){$("#enrichStatus").textContent="Scoring "+done+"/"+todo.length+"…"; render();}
+    done++; if(done%10===0||done===todo.length){$("#enrichStatus").textContent="Scoring "+done+"/"+todo.length+"…"; render();}
+    if(done%25===0)saveENR(); // survive tab closes mid-run
   };
   const CONC=4; let idx=0;
   await Promise.all(Array.from({length:Math.min(CONC,todo.length)},async()=>{while(idx<todo.length){const r=todo[idx++];await scoreOne(r);}}));
   saveENR(); sortKey="_score"; sortDir=-1; render();
-  $("#enrichStatus").textContent="Scored "+(done-failed)+"/"+todo.length+(failed?" ("+failed+" failed/partial — click Score again to retry those)":"")+(all.length>150?" — top 150 of "+all.length+" shown rows":"")+". Sorted by IR-fit; hover a score for the why. Scores kept for today in this browser.";
+  $("#enrichStatus").textContent="Scored "+(done-failed)+"/"+todo.length+(failed?" ("+failed+" failed/partial — click Score again to retry those)":"")+". All shown rows done. Sorted by IR-fit; hover a score for the why. Scores kept for today in this browser.";
   btn.disabled=false;
 }
 async function shortShown(){
   const q=($("#search").value||"").toLowerCase();
-  const rows=DATA.filter(r=>!q||[r.Symbol,r.Company,r.Sector,r.Industry,r.Country].join(" ").toLowerCase().includes(q)).slice(0,30);
+  const rows=DATA.filter(r=>!q||[r.Symbol,r.Company,r.Sector,r.Industry,r.Country].join(" ").toLowerCase().includes(q));
   if(!rows.length)return;
-  const btn=$("#short"); btn.disabled=true; let done=0, hit=0;
-  for(const r of rows){
-    if(!ENR[r.Symbol]) ENR[r.Symbol]={};
-    if(ENR[r.Symbol].short===undefined){
-      try{const resp=await fetch("/api/short?ticker="+encodeURIComponent(r.Symbol)); const d=await resp.json();
-        if(resp.ok&&d.shortShares!=null){ENR[r.Symbol].short=d.shortShares;ENR[r.Symbol].dtc=d.daysToCover;ENR[r.Symbol].schg=d.windowChangePct;hit++;}
-        else ENR[r.Symbol].short=null;
-      }catch(e){ENR[r.Symbol].short=null;}
-      await new Promise(s=>setTimeout(s,150));
+  const btn=$("#short"); btn.disabled=true;
+  // ONE bulk FINRA pull covers the whole market — fills every shown row in
+  // seconds instead of a per-ticker fan-out capped at 30/click.
+  $("#enrichStatus").textContent="Pulling market-wide short interest (FINRA, one request)…";
+  let hit=0;
+  try{
+    const resp=await fetch("/api/market?kind=shortbulk");
+    const d=await resp.json();
+    if(!resp.ok) throw new Error(d.detail||d.error||("HTTP "+resp.status));
+    const map={};
+    for(const x of (d.rows||[])) if(x.t) map[x.t]=x;
+    for(const r of rows){
+      if(!ENR[r.Symbol]) ENR[r.Symbol]={};
+      // FINRA uses dot class-share form for some symbols; try both.
+      const m=map[r.Symbol]||map[r.Symbol.replace(/-/g,".")]||map[r.Symbol.replace(/\./g,"-")];
+      if(m&&m.short!=null){ENR[r.Symbol].short=m.short;ENR[r.Symbol].dtc=m.dtc;hit++;}
+      else ENR[r.Symbol].short=null;
     }
-    done++; $("#enrichStatus").textContent="Short interest "+done+"/"+rows.length+"…"; render();
+    saveENR(); sortKey="_short"; sortDir=-1; render();
+    $("#enrichStatus").textContent="Short interest for "+hit+"/"+rows.length+" shown rows (FINRA consolidated, settlement "+(d.settlementDate||"?")+(d.truncated?", partial data":"")+"). Sorted by most shorted; Download CSV to keep it.";
+  }catch(e){
+    $("#enrichStatus").textContent="Short-interest pull failed: "+String(e.message||e)+" — click to retry.";
   }
-  saveENR(); sortKey="_short"; sortDir=-1; render();
-  $("#enrichStatus").textContent="Short interest for "+hit+"/"+rows.length+" (NASDAQ). Sorted by most shorted; Download CSV to keep it.";
   btn.disabled=false;
 }
 $("#run").onclick=run; $("#search").oninput=render; $("#dl").onclick=download; $("#enrich").onclick=enrichShown; $("#score").onclick=scoreShown; $("#short").onclick=shortShown;
+renderColChips();
+(function(){const s=$("#rowcap");if(!s)return;s.value=ROWCAP;s.onchange=()=>{ROWCAP=s.value;try{localStorage.setItem("rowCap",ROWCAP);}catch(e){}render();};})();
 (function(){var b=document.getElementById('theme');function u(){if(b)b.textContent=document.body.classList.contains('dark')?'☀ Light':'☾ Dark';}if(localStorage.getItem('theme')==='dark')document.body.classList.add('dark');u();if(b)b.onclick=function(){document.body.classList.toggle('dark');localStorage.setItem('theme',document.body.classList.contains('dark')?'dark':'light');u();};})();
 </script>
 </body>

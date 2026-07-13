@@ -8,8 +8,9 @@ async function fetchT(url, opts, ms) { const c = new AbortController(); const t 
 
 const d10 = (d) => d.toISOString().slice(0, 10);
 
-async function fts(forms, startdt, enddt, from, deadline) {
+async function fts(forms, startdt, enddt, from, deadline, q) {
   const url = "https://efts.sec.gov/LATEST/search-index?forms=" + encodeURIComponent(forms) +
+    (q ? "&q=" + encodeURIComponent(q) : "") +
     "&startdt=" + startdt + "&enddt=" + enddt + (from ? "&from=" + from : "");
   for (let attempt = 0; attempt < 3; attempt++) {
     if (deadline && Date.now() > deadline) break; // stay inside maxDuration
@@ -61,6 +62,10 @@ const FORMSETS = [
   { forms: "10-12B", bucket: "spinoff", label: "Spin-off registration", why: "SpinCo forming — inherits a mismatched holder base and zero coverage at separation" },
   // EDGAR renamed SC 13D -> "SCHEDULE 13D" in the Dec-2024 13D/G modernization.
   { forms: "SCHEDULE 13D", bucket: "activist", label: "Activist 13D", why: "Activist/block holder surfaced — management suddenly needs to know and court its base" },
+  // FPI deficiency notices arrive as 6-K furnishings, not 8-K 3.01 — an
+  // 8-K-only sweep missed every foreign issuer (3 of 9 review companies
+  // were FPIs). Phrase-scoped: ~26 hits/week market-wide, one page.
+  { forms: "6-K", q: '"minimum bid price"', bucket: "deficiency", label: "Listing deficiency (FPI 6-K)", why: "Foreign issuer disclosing a bid-price deficiency — same 180-day clock, but furnished on 6-K where 8-K item scans are blind. Could also be a cure notice — verify.", unverified: true },
 ];
 
 module.exports = async (req, res) => {
@@ -122,7 +127,7 @@ module.exports = async (req, res) => {
       let ffrom = 0, ftotal = Infinity;
       for (let page = 0; page < 3 && ffrom < ftotal; page++, ffrom += 100) {
         if (Date.now() > deadline) { truncated = true; failures++; break; }
-        const r = await fts(fs.forms, startdt, enddt, ffrom, deadline);
+        const r = await fts(fs.forms, startdt, enddt, ffrom, deadline, fs.q);
         if (r.failed) { failures++; break; }
         ftotal = Math.min(r.total, 10000);
         for (const h of r.hits) {

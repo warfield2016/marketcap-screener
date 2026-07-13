@@ -26,16 +26,21 @@ Builds the prospect universe by market-cap band.
   country; every action button operates on the *currently filtered* rows.
 
 **Action buttons**
-- **Score IR-fit (SEC)** — scores up to 150 shown rows (4 in parallel)
-  through the Need×Ability engine. Fills the `IR-fit`, `Cov` (analyst
-  count) and `Inst%` (institutional ownership) columns. Hover a score for
-  the itemized reasons and cautions. `!` = scoring failed for that row —
-  click the button again to retry only the failures. Scores persist for
-  the calendar day in your browser (localStorage) and survive reloads.
+- **Score IR-fit (SEC)** — scores **all shown rows** (4 in parallel,
+  skipping rows already scored today) through the Need×Ability engine.
+  Fills the `IR-fit`, `Cov` (analyst count) and `Inst%` (institutional
+  ownership) columns. Hover a score for the itemized reasons and cautions.
+  `!` = scoring failed for that row — click the button again to retry only
+  the failures. A ~2,000-row band takes ~20–25 min on the first run;
+  progress saves every 25 rows, so closing the tab loses at most a few and
+  a re-click resumes. Scores persist for the calendar day in your browser
+  (localStorage) and survive reloads.
 - **Enrich shown (SEC)** — pulls phone, cash and total liabilities from
-  SEC for up to 60 shown rows.
-- **Short interest (FINRA)** — latest short shares + days-to-cover for up
-  to 30 shown rows; sorts by most-shorted.
+  SEC for **all shown rows** (4 in parallel, cached rows skip; resumable
+  the same way).
+- **Short interest (FINRA)** — fills **every shown row** from a single
+  market-wide FINRA consolidated pull (seconds, no per-ticker calls);
+  sorts by most-shorted.
 - **Download CSV** — everything visible plus all enrichment columns
   (score, tier, need, ability, matched signals, cautions, coverage,
   institutional %, short data, phone, cash, liabilities).

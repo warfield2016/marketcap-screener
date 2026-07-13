@@ -42,7 +42,10 @@ async function ftsLatest(cik10, count) {
   // Retried + shape-validated: FTS intermittently 5xxs and even answers
   // HTTP 200 with an error body; a swallowed failure here would masquerade
   // as "no IR presence", which is a scored verdict.
-  const url = "https://efts.sec.gov/LATEST/search-index?q=%22investor+relations%22&forms=8-K&ciks=" + cik10;
+  // 8-K AND 6-K: foreign private issuers furnish their press releases as
+  // 6-Ks — an 8-K-only scan checked ZERO filings for FPIs and returned
+  // "no-ir-presence" as an unverified default (3 of 9 review companies).
+  const url = "https://efts.sec.gov/LATEST/search-index?q=%22investor+relations%22&forms=8-K,6-K&ciks=" + cik10;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const r = await fetchT(url, { headers: SEC_H }, 10000);

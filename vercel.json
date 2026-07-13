@@ -8,7 +8,7 @@
     "api/comp.js": { "maxDuration": 60 },
     "api/signals.js": { "maxDuration": 45 },
     "api/feed.js": { "maxDuration": 60 },
-    "api/market.js": { "maxDuration": 30 },
+    "api/market.js": { "maxDuration": 60 },
     "api/lists.js": { "maxDuration": 30 },
     "api/officers.js": { "maxDuration": 60 },
     "api/irfirm.js": { "maxDuration": 60 },
@@ -24,6 +24,7 @@
     { "source": "/api/volume", "destination": "/api/market?kind=volume" },
     { "source": "/api/deficient", "destination": "/api/lists?kind=deficient" },
     { "source": "/api/ipos", "destination": "/api/lists?kind=ipos" },
-    { "source": "/api/visibility", "destination": "/api/market?kind=visibility" }
+    { "source": "/api/visibility", "destination": "/api/market?kind=visibility" },
+    { "source": "/api/profile", "destination": "/api/market?kind=profile" }
   ]
 }
