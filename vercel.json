@@ -1,30 +1,81 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
-    "api/screener.js": { "maxDuration": 30 },
-    "api/lookup.js": { "maxDuration": 30 },
-    "api/tenk.js": { "maxDuration": 60 },
-    "api/financials.js": { "maxDuration": 30 },
-    "api/comp.js": { "maxDuration": 60 },
-    "api/signals.js": { "maxDuration": 45 },
-    "api/feed.js": { "maxDuration": 60 },
-    "api/market.js": { "maxDuration": 60 },
-    "api/lists.js": { "maxDuration": 30 },
-    "api/officers.js": { "maxDuration": 60 },
-    "api/irfirm.js": { "maxDuration": 60 },
-    "api/cron.js": { "maxDuration": 120 }
+    "api/screener.js": {
+      "maxDuration": 30
+    },
+    "api/lookup.js": {
+      "maxDuration": 30
+    },
+    "api/tenk.js": {
+      "maxDuration": 60
+    },
+    "api/financials.js": {
+      "maxDuration": 30
+    },
+    "api/comp.js": {
+      "maxDuration": 60
+    },
+    "api/signals.js": {
+      "maxDuration": 60
+    },
+    "api/feed.js": {
+      "maxDuration": 60
+    },
+    "api/market.js": {
+      "maxDuration": 60
+    },
+    "api/lists.js": {
+      "maxDuration": 30
+    },
+    "api/officers.js": {
+      "maxDuration": 60
+    },
+    "api/irfirm.js": {
+      "maxDuration": 60
+    },
+    "api/cron.js": {
+      "maxDuration": 120
+    }
   },
   "crons": [
-    { "path": "/api/cron", "schedule": "0 11 * * *" }
+    {
+      "path": "/api/cron",
+      "schedule": "0 11 * * *"
+    }
   ],
   "rewrites": [
-    { "source": "/api/analysts", "destination": "/api/market?kind=analysts" },
-    { "source": "/api/inst", "destination": "/api/market?kind=inst" },
-    { "source": "/api/short", "destination": "/api/market?kind=short" },
-    { "source": "/api/volume", "destination": "/api/market?kind=volume" },
-    { "source": "/api/deficient", "destination": "/api/lists?kind=deficient" },
-    { "source": "/api/ipos", "destination": "/api/lists?kind=ipos" },
-    { "source": "/api/visibility", "destination": "/api/market?kind=visibility" },
-    { "source": "/api/profile", "destination": "/api/market?kind=profile" }
+    {
+      "source": "/api/analysts",
+      "destination": "/api/market?kind=analysts"
+    },
+    {
+      "source": "/api/inst",
+      "destination": "/api/market?kind=inst"
+    },
+    {
+      "source": "/api/short",
+      "destination": "/api/market?kind=short"
+    },
+    {
+      "source": "/api/volume",
+      "destination": "/api/market?kind=volume"
+    },
+    {
+      "source": "/api/deficient",
+      "destination": "/api/lists?kind=deficient"
+    },
+    {
+      "source": "/api/ipos",
+      "destination": "/api/lists?kind=ipos"
+    },
+    {
+      "source": "/api/visibility",
+      "destination": "/api/market?kind=visibility"
+    },
+    {
+      "source": "/api/profile",
+      "destination": "/api/market?kind=profile"
+    }
   ]
 }

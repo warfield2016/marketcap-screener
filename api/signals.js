@@ -16,9 +16,10 @@ async function tmap() { if (TMAP) return TMAP; const d = await jget("https://www
 // ICP that NASDAQ-sourced endpoints can't see at all. Cached across warm starts.
 async function tmapExchange() {
   if (TMAPX) return TMAPX;
-  try { const d = await jget("https://www.sec.gov/files/company_tickers_exchange.json", 12000); const m = {}; for (const r of d.data || []) if (r[2]) m[String(r[2]).toUpperCase()] = r[3] || ""; TMAPX = m; }
-  catch (e) { TMAPX = {}; }
-  return TMAPX;
+  // On failure return {} WITHOUT caching it — caching would permanently
+  // disable OTC detection for the life of the warm instance.
+  try { const d = await jget("https://www.sec.gov/files/company_tickers_exchange.json", 12000); const m = {}; for (const r of d.data || []) if (r[2]) m[String(r[2]).toUpperCase()] = r[3] || ""; TMAPX = m; return TMAPX; }
+  catch (e) { return {}; }
 }
 const norm = (s) => (s || "").toUpperCase().trim().replace(/[\/.]/g, "-");
 // SEC uses dash class-share form (BF-B); api.nasdaq.com wants dots (BF.B).
@@ -379,23 +380,38 @@ module.exports = async (req, res) => {
     const assumptions = [];
 
     // ---- FPI: scan 6-Ks for the triggers 8-K items can't see ----
+    // Cure scan starts concurrently when the 8-K scan already found a
+    // deficiency, so a slow EDGAR day doesn't stack sequential 30s worst
+    // cases against the function budget.
     const fpi = isFPI(sub);
+    const cureForms = fpi ? "6-K,8-K" : "8-K";
+    // Affirmative phrase ONLY: '"regained compliance"' also matches "has NOT
+    // regained compliance" inside 180-day-extension notices (reproduced live),
+    // which would suppress a deficiency at its most urgent. Phrase search
+    // needs consecutive tokens, so "has regained compliance" excludes the
+    // negated form. Precision over recall: a missed cure just decays in 180d;
+    // a false cure kills a live lead.
+    const cureScan = () => fts(cik10, '"has regained compliance"', cureForms, 800);
+    let cureP = fl.deficiency ? cureScan() : null;
     let fpiOfficerClass = null;
     if (fpi) {
       const ft = await fpiTriggers(cik10);
       if (ft.error) dataGaps.push("FPI 6-K trigger scan partial (EDGAR search unavailable)");
-      if (!fl.deficiency && ft.deficiency) fl.deficiency = ft.deficiency;
+      if (!fl.deficiency && ft.deficiency) { fl.deficiency = ft.deficiency; cureP = cureScan(); }
       if (!fl.officerChangeLast && ft.officerDate) { fl.officerChangeLast = ft.officerDate; fpiOfficerClass = ft.officerClass; }
       assumptions.push("Foreign private issuer (20-F/6-K filer) — triggers scanned via 6-K full-text; 8-K item codes unavailable");
     }
 
-    // ---- Deficiency cure: a regained-compliance notice newer than the
-    // deficiency means the 180-day clock stopped — keeping the trigger alive
-    // would rank an already-cured company as urgent (Track A item 7).
+    // ---- Deficiency cure: a regained-compliance notice means the 180-day
+    // clock stopped — keeping the trigger alive would rank an already-cured
+    // company as urgent (Track A item 7). `>=` is deliberate: cure notices are
+    // themselves Item 3.01 8-Ks (and "minimum bid price" 6-Ks), so the newest
+    // deficiency-dated filing is often the cure itself — same-date must
+    // suppress, or a cured company keeps its urgency score.
     let deficiencyCured = "";
-    if (fl.deficiency) {
-      const cure = await fts(cik10, '"regained compliance"', fpi ? "6-K" : "8-K", 800);
-      if (!cure.error && cure.hit && cure.date > fl.deficiency) {
+    if (cureP) {
+      const cure = await cureP;
+      if (!cure.error && cure.hit && cure.date >= fl.deficiency) {
         deficiencyCured = cure.date;
         fl.deficiency = "";
         assumptions.push("Listing deficiency suppressed — compliance regained " + deficiencyCured);
@@ -403,12 +419,14 @@ module.exports = async (req, res) => {
     }
 
     // Classify the latest 5.02 before letting it score (one extra SEC fetch).
-    // FPIs have no 8-K to classify — their class comes from the 6-K scan.
-    const officer502 = fpi
-      ? (fl.officerChangeLast && daysAgo(fl.officerChangeLast) <= 400 ? fpiOfficerClass : null)
-      : ((fl.officerChangeLast && daysAgo(fl.officerChangeLast) <= 400)
+    // Prefer a real 8-K 5.02 when one exists (mixed/transitioning filers keep
+    // their classifiable filing); pure FPIs fall back to the 6-K-scan class.
+    // No classifiable document at all -> null (no points), never "unknown".
+    const officer502 = (fl.officerChangeLast && daysAgo(fl.officerChangeLast) <= 400)
+      ? (fl.officerChangeAcc && fl.officerChangeDoc
         ? await classify502(parseInt(cik10, 10), fl.officerChangeAcc, fl.officerChangeDoc)
-        : null);
+        : fpiOfficerClass)
+      : null;
     // (SPAC gate now lives in lib/score.js — SIC 6770 → Avoid.)
 
     // ---- Newly public ----
