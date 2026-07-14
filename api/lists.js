@@ -81,35 +81,81 @@ async function ipos(req, res) {
   return res.status(200).json({ monthsCovered: months(n), priced, upcoming, filed, source: "nasdaq ipo calendar" });
 }
 
-// ---- otc: the SEC-reporting OTC universe. NASDAQ's screener API is listed-only
-// and OTC Markets' own API is bot-blocked, so the discoverable OTC slice comes
-// from SEC's exchange map — filers that are, BY DEFINITION, SEC-reporting (the
-// ICP-relevant tier; non-reporting Pink/Grey shells never appear here). No
-// market cap upfront (NASDAQ doesn't quote OTC): this is a score-then-rank list
-// — Score IR-fit fills sector/score, enrichment fills phone/cash. ~1,400 rows.
+const SECH = { "User-Agent": "MarketCapScreener/1.0 (contact@example.com)", "Accept": "application/json" };
+function humanCap(v) { if (v == null) return ""; if (v >= 1e9) return "$" + (v / 1e9).toFixed(2) + "B"; if (v >= 1e6) return "$" + (v / 1e6).toFixed(1) + "M"; return "$" + Math.round(v).toLocaleString("en-US"); }
+// Public float (dei:EntityPublicFloat) is the ONLY bulk, keyless dollar-size
+// metric available for OTC names — NASDAQ doesn't quote them and Yahoo/Stooq
+// block server batches. ~4,300 filers per frame; walk 6 quarters (the fat frame
+// is a Q2 instant) so newer values win. Non-affiliate market value as of the
+// last 10-K: a slightly-conservative, possibly-stale proxy for market cap.
+let OTCFLOAT = null;
+async function floatMap() {
+  if (OTCFLOAT) return OTCFLOAT;
+  const now = new Date(); const qs = [];
+  for (let i = 1; i <= 6; i++) {
+    const qn = Math.floor(now.getUTCMonth() / 3) + 1 - i;
+    const y = now.getUTCFullYear() + Math.floor((qn - 1) / 4);
+    const qq = ((qn - 1) % 4 + 4) % 4 + 1;
+    qs.push("CY" + y + "Q" + qq + "I");
+  }
+  const m = {};
+  for (const q of qs.reverse()) { // oldest first so newer quarters overwrite
+    try {
+      const r = await fetchT("https://data.sec.gov/api/xbrl/frames/dei/EntityPublicFloat/USD/" + q + ".json", { headers: SECH }, 9000);
+      if (!r.ok) continue;
+      const j = await r.json();
+      for (const p of j.data || []) if (p.val != null) m[p.cik] = { val: p.val, end: p.end };
+    } catch (e) { /* best effort */ }
+  }
+  OTCFLOAT = m; return m;
+}
+// ---- otc: SEC-reporting OTC universe, cap-banded by public float so the OTC
+// tick filters by size exactly like NASDAQ/NYSE/AMEX. Non-reporting Pink/Grey
+// shells never appear (they don't file with the SEC). With a min/max band set,
+// only companies whose public float falls in-band are returned. ----
 async function otc(req, res) {
-  const r = await fetchT("https://www.sec.gov/files/company_tickers_exchange.json", { headers: { "User-Agent": "MarketCapScreener/1.0 (contact@example.com)", "Accept": "application/json" } }, 12000);
-  if (!r.ok) { const e = new Error("SEC exchange map HTTP " + r.status); e.status = r.status; throw e; }
-  const j = await r.json();
-  const F = {}; (j.fields || []).forEach((f, i) => { F[f] = i; });
+  const q = req.query || {};
+  const minM = parseFloat(q.min), maxM = parseFloat(q.max);
+  const band = Number.isFinite(minM) && Number.isFinite(maxM);
+  const min = (Number.isFinite(minM) ? minM : 0) * 1e6;
+  const max = (Number.isFinite(maxM) ? maxM : Infinity) * 1e6;
+  const [mapJ, floats] = await Promise.all([
+    fetchT("https://www.sec.gov/files/company_tickers_exchange.json", { headers: SECH }, 12000).then((r) => { if (!r.ok) { const e = new Error("SEC exchange map HTTP " + r.status); e.status = r.status; throw e; } return r.json(); }),
+    floatMap(),
+  ]);
+  const F = {}; (mapJ.fields || []).forEach((f, i) => { F[f] = i; });
   const rows = []; const seen = new Set();
-  for (const d of j.data || []) {
+  let excludedNoFloat = 0, excludedOutOfBand = 0, otcTotal = 0;
+  for (const d of mapJ.data || []) {
     if (String(d[F.exchange] || "").toUpperCase() !== "OTC") continue;
     const sym = String(d[F.ticker] || "").trim().toUpperCase();
     if (!sym || seen.has(sym)) continue;
     const name = String(d[F.name] || "").trim();
     if (/\b(warrants?|rights?|units?)\b/i.test(name)) continue; // never IR leads
-    seen.add(sym);
+    seen.add(sym); otcTotal++;
+    const fl = floats[d[F.cik]];
+    const cap = fl ? fl.val : null;
+    if (band) {
+      if (cap == null) { excludedNoFloat++; continue; }
+      if (cap < min || cap > max) { excludedOutOfBand++; continue; }
+    }
     rows.push({
       Symbol: sym, Company: name, Exchange: "OTC", cik: d[F.cik],
-      MarketCap: null, MarketCap_Display: "", LastSale: "",
-      Sector: "", Industry: "", Country: "", IPOYear: "",
+      MarketCap: cap, MarketCap_Display: cap != null ? humanCap(cap) : "",
+      CapSource: cap != null ? "public float" + (fl.end ? " (" + fl.end + ")" : "") : "",
+      LastSale: "", Sector: "", Industry: "", Country: "", IPOYear: "",
       NasdaqURL: "https://www.otcmarkets.com/stock/" + encodeURIComponent(sym) + "/overview",
     });
   }
-  rows.sort((a, b) => (a.Company < b.Company ? -1 : 1));
+  rows.sort((a, b) => (b.MarketCap || -1) - (a.MarketCap || -1));
   res.setHeader("Cache-Control", "s-maxage=86400, stale-while-revalidate=604800");
-  return res.status(200).json({ count: rows.length, exchange: "OTC", rows, note: "SEC-reporting OTC filers. No market cap upfront (NASDAQ doesn't quote OTC) — Score IR-fit to rank; sector/cash fill in on enrichment.", source: "SEC company_tickers_exchange.json" });
+  return res.status(200).json({
+    count: rows.length, exchange: "OTC", band, otcTotal,
+    floatCoverage: Object.keys(floats).length, excludedNoFloat, excludedOutOfBand,
+    rows,
+    note: "OTC size = SEC-reported public float (non-affiliate market value, as of the last 10-K) — the only bulk keyless proxy for OTC market cap. Companies with no public float on file are omitted when a cap band is set.",
+    source: "SEC exchange map + dei/EntityPublicFloat frames",
+  });
 }
 
 const KINDS = { deficient, ipos, otc };
