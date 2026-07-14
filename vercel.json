@@ -70,6 +70,10 @@
       "destination": "/api/lists?kind=ipos"
     },
     {
+      "source": "/api/otc",
+      "destination": "/api/lists?kind=otc"
+    },
+    {
       "source": "/api/visibility",
       "destination": "/api/market?kind=visibility"
     },

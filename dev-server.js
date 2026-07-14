@@ -18,6 +18,7 @@ const REWRITES = {
   "/api/volume": ["/api/market", { kind: "volume" }],
   "/api/deficient": ["/api/lists", { kind: "deficient" }],
   "/api/ipos": ["/api/lists", { kind: "ipos" }],
+  "/api/otc": ["/api/lists", { kind: "otc" }],
   "/api/visibility": ["/api/market", { kind: "visibility" }],
   "/api/profile": ["/api/market", { kind: "profile" }],
 };

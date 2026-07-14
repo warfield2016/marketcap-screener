@@ -81,12 +81,43 @@ async function ipos(req, res) {
   return res.status(200).json({ monthsCovered: months(n), priced, upcoming, filed, source: "nasdaq ipo calendar" });
 }
 
-const KINDS = { deficient, ipos };
+// ---- otc: the SEC-reporting OTC universe. NASDAQ's screener API is listed-only
+// and OTC Markets' own API is bot-blocked, so the discoverable OTC slice comes
+// from SEC's exchange map — filers that are, BY DEFINITION, SEC-reporting (the
+// ICP-relevant tier; non-reporting Pink/Grey shells never appear here). No
+// market cap upfront (NASDAQ doesn't quote OTC): this is a score-then-rank list
+// — Score IR-fit fills sector/score, enrichment fills phone/cash. ~1,400 rows.
+async function otc(req, res) {
+  const r = await fetchT("https://www.sec.gov/files/company_tickers_exchange.json", { headers: { "User-Agent": "MarketCapScreener/1.0 (contact@example.com)", "Accept": "application/json" } }, 12000);
+  if (!r.ok) { const e = new Error("SEC exchange map HTTP " + r.status); e.status = r.status; throw e; }
+  const j = await r.json();
+  const F = {}; (j.fields || []).forEach((f, i) => { F[f] = i; });
+  const rows = []; const seen = new Set();
+  for (const d of j.data || []) {
+    if (String(d[F.exchange] || "").toUpperCase() !== "OTC") continue;
+    const sym = String(d[F.ticker] || "").trim().toUpperCase();
+    if (!sym || seen.has(sym)) continue;
+    const name = String(d[F.name] || "").trim();
+    if (/\b(warrants?|rights?|units?)\b/i.test(name)) continue; // never IR leads
+    seen.add(sym);
+    rows.push({
+      Symbol: sym, Company: name, Exchange: "OTC", cik: d[F.cik],
+      MarketCap: null, MarketCap_Display: "", LastSale: "",
+      Sector: "", Industry: "", Country: "", IPOYear: "",
+      NasdaqURL: "https://www.otcmarkets.com/stock/" + encodeURIComponent(sym) + "/overview",
+    });
+  }
+  rows.sort((a, b) => (a.Company < b.Company ? -1 : 1));
+  res.setHeader("Cache-Control", "s-maxage=86400, stale-while-revalidate=604800");
+  return res.status(200).json({ count: rows.length, exchange: "OTC", rows, note: "SEC-reporting OTC filers. No market cap upfront (NASDAQ doesn't quote OTC) — Score IR-fit to rank; sector/cash fill in on enrichment.", source: "SEC company_tickers_exchange.json" });
+}
+
+const KINDS = { deficient, ipos, otc };
 
 module.exports = async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   const kind = String(((req.query || {}).kind) || "").toLowerCase();
-  if (!KINDS[kind]) return res.status(400).json({ error: "pass ?kind=deficient|ipos" });
+  if (!KINDS[kind]) return res.status(400).json({ error: "pass ?kind=deficient|ipos|otc" });
   try { return await KINDS[kind](req, res); }
   catch (e) { return res.status(502).json({ error: kind + " failed", detail: String((e && e.message) || e) }); }
 };

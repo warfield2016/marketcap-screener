@@ -81,6 +81,7 @@
         <label><input type="checkbox" class="ex" value="nasdaq" checked />NASDAQ</label>
         <label><input type="checkbox" class="ex" value="nyse" checked />NYSE</label>
         <label><input type="checkbox" class="ex" value="amex" checked />AMEX</label>
+        <label title="SEC-reporting OTC companies (~1,400). No market cap upfront — Score IR-fit to rank."><input type="checkbox" class="ex" value="otc" />OTC*</label>
       </div></div>
       <div class="field"><label for="sector">Sector</label>
         <select id="sector">
@@ -120,7 +121,7 @@
       <span id="rowNote" class="note" style="margin:0"></span>
     </div>
     <div class="tablewrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
-    <div class="note">Market cap, sector, industry and IPO year come from NASDAQ. <b>Score IR-fit</b> ranks <b>all shown rows</b> (4 in parallel, skipping rows already scored today &mdash; a 2,000-row band takes ~20&ndash;25 min on the first run, then it&rsquo;s cached; progress saves as it goes, so you can close the tab and resume) by <i>Need &times; Ability-to-pay</i> and fills the Cov / Inst% columns; hover a score for the reasons, &ldquo;Avoid&rdquo; = hard disqualifier. <b>Enrich shown</b> pulls phone, cash and liabilities from SEC for all shown rows. <b>Short interest</b> fills every shown row from one market-wide FINRA pull (seconds). Check the <a href="/leads.html">Lead Feed</a> for this week&rsquo;s trigger events across the whole market.</div>
+    <div class="note">Market cap, sector, industry and IPO year come from NASDAQ. <b>Score IR-fit</b> ranks <b>all shown rows</b> (4 in parallel, skipping rows already scored today &mdash; a 2,000-row band takes ~20&ndash;25 min on the first run, then it&rsquo;s cached; progress saves as it goes, so you can close the tab and resume) by <i>Need &times; Ability-to-pay</i> and fills the Cov / Inst% columns; hover a score for the reasons, &ldquo;Avoid&rdquo; = hard disqualifier. <b>Enrich shown</b> pulls phone, cash and liabilities from SEC for all shown rows. <b>Short interest</b> fills every shown row from one market-wide FINRA pull (seconds). <b>OTC*</b> adds the ~1,400 SEC-reporting OTC companies from SEC&rsquo;s own records &mdash; NASDAQ doesn&rsquo;t quote OTC, so these load with <i>no market cap</i> and ignore the cap-band filter; hit <b>Score IR-fit</b> to rank them (sector, cash and cap fill in as they enrich). This surfaces the OTC micro-caps &mdash; often uplist candidates &mdash; the listed screener can&rsquo;t see. Check the <a href="/leads.html">Lead Feed</a> for this week&rsquo;s trigger events across the whole market.</div>
   </div>
 </div>
 <script>
@@ -185,21 +186,36 @@ function render(){
 async function run(){
   const min=parseFloat($("#min").value||"0"), max=parseFloat($("#max").value||"0");
   const exs=[...document.querySelectorAll(".ex:checked")].map(c=>c.value);
+  const listed=exs.filter(e=>e!=="otc"), wantOtc=exs.includes("otc");
   const sector=$("#sector").value;
   if(!exs.length){$("#status").innerHTML='<span class="err">Pick at least one exchange.</span>';return;}
   if(min>max){$("#status").innerHTML='<span class="err">Min can&rsquo;t be greater than Max.</span>';return;}
-  $("#run").disabled=true; $("#status").textContent="Fetching live data from NASDAQ… (a few seconds)"; $("#summary").innerHTML="";
+  $("#run").disabled=true; $("#status").textContent="Fetching data…"+(wantOtc?" (OTC universe ~1,400 rows)":" (a few seconds)"); $("#summary").innerHTML="";
   try{
-    const u="/api/screener?min="+encodeURIComponent(min)+"&max="+encodeURIComponent(max)+"&exchanges="+exs.join(",")+(sector?"&sector="+encodeURIComponent(sector):"");
-    const r=await fetch(u); const j=await r.json();
-    if(!r.ok) throw new Error(j.detail||j.error||("HTTP "+r.status));
-    DATA=j.rows||[]; sortKey="MarketCap"; sortDir=-1;
-    chips({count:j.count,minM:min,maxM:max,exchanges:j.exchanges,sector});
-    $("#status").textContent=j.count?("Done — "+j.count+" companies in range."):"No companies matched that range.";
+    // Listed (NASDAQ/NYSE/AMEX) come cap-filtered from NASDAQ; OTC comes from
+    // SEC's exchange map with no cap (score-then-rank). Fetch both, then merge.
+    const [listedRes, otcRes]=await Promise.all([
+      listed.length?fetch("/api/screener?min="+encodeURIComponent(min)+"&max="+encodeURIComponent(max)+"&exchanges="+listed.join(",")+(sector?"&sector="+encodeURIComponent(sector):"")).then(r=>r.json().then(j=>({ok:r.ok,status:r.status,j}))):Promise.resolve(null),
+      wantOtc?fetch("/api/otc").then(r=>r.json().then(j=>({ok:r.ok,status:r.status,j}))).catch(()=>null):Promise.resolve(null),
+    ]);
+    if(listedRes&&!listedRes.ok) throw new Error(listedRes.j.detail||listedRes.j.error||("HTTP "+listedRes.status));
+    let rows=(listedRes&&listedRes.j.rows)||[];
+    let otcCount=0, otcFailed=false;
+    if(wantOtc){
+      if(otcRes&&otcRes.ok){ const o=otcRes.j.rows||[]; otcCount=o.length; rows=rows.concat(o); }
+      else otcFailed=true;
+    }
+    DATA=rows; sortKey="MarketCap"; sortDir=-1;
+    const listedN=(listedRes&&listedRes.j.count)||0;
+    chips({count:DATA.length,minM:min,maxM:max,exchanges:(listedRes?listedRes.j.exchanges:[]).concat(wantOtc?["OTC"]:[]),sector});
+    $("#status").innerHTML=DATA.length
+      ?("Done — "+DATA.length+" companies"+(listed.length?" ("+listedN+" listed in $"+min+"–$"+max+"M range":"")+(wantOtc?(listed.length?" + ":" (")+otcCount+" OTC — no cap filter, Score IR-fit to rank)":(listed.length?")":"")))+"."
+      :"No companies matched.";
+    if(otcFailed) $("#status").innerHTML+=' <span class="err">(OTC list failed to load — SEC may be busy)</span>';
     $("#resultsPanel").style.display=DATA.length?"block":"none";
     render();
   }catch(e){
-    $("#status").innerHTML='<span class="err">'+String(e.message||e).replace(/</g,"&lt;")+"</span> — NASDAQ may be busy or blocking the server. Try again in a moment.";
+    $("#status").innerHTML='<span class="err">'+String(e.message||e).replace(/</g,"&lt;")+"</span> — the data source may be busy or blocking the server. Try again in a moment.";
     $("#resultsPanel").style.display="none";
   }finally{$("#run").disabled=false;}
 }
