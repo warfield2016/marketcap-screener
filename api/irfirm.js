@@ -35,6 +35,27 @@ const FIRMS = [
   ["TraDigital IR", /tradigital/i, "tradigitalir.com"],
   ["FNK IR", /fnk ir/i, "fnkir.com"],
   ["Skyline Corporate Communications", /skyline corporate/i, "skylineccg.com"],
+  // Added 2026-07 after a review case (its incumbent IR firm was
+  // missed) — plus the major life-sciences IR shops, since biotech dominates
+  // the ICP. Name pattern is the primary matcher; domain is the @-fallback.
+  ["Hanover International", /hanover international/i, "hanoverintlinc.com"],
+  ["LifeSci Advisors", /lifesci\s?(advisors|communications|partners)/i, "lifesciadvisors.com"],
+  ["Argot Partners", /argot partners/i, "argotpartners.com"],
+  ["Burns McClellan", /burns[\s-]?mcclellan/i, "burnsmcclellan.com"],
+  ["Rx Communications", /rx communications/i, "rxir.com"],
+  ["Gilmartin Group", /gilmartin group/i, "gilmartinir.com"],
+  ["Tiberend Strategic Advisors", /tiberend/i, "tiberend.com"],
+  ["Russo Partners", /russo partners/i, "russopartners.com"],
+  ["Vida Strategic Partners", /vida strategic partners/i, "vidasp.com"],
+  ["Westwicke (ICR Healthcare)", /westwicke/i, "westwicke.com"],
+  ["The Trout Group", /trout group/i, "troutgroup.com"],
+  ["PCG Advisory", /pcg advisory/i, "pcgadvisory.com"],
+  ["Genesis Select", /genesis select/i, "genesisselect.com"],
+  ["The Blueshirt Group", /blueshirt/i, "blueshirtgroup.com"],
+  ["Sharon Merrill Advisors", /sharon merrill/i, "investorrelations.com"],
+  ["JCIR", /\bjcir\b/i, "jcir.com"],
+  ["Del Mar Consulting Group", /del mar consulting/i, "delmarconsulting.com"],
+  ["InvestorBrandNetwork (IBN)", /investor\s?brand\s?network/i, "investorbrandnetwork.com"],
 ];
 
 async function ftsLatest(cik10, count) {

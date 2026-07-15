@@ -105,6 +105,14 @@
     </details>
   </div>
 
+  <div class="panel">
+    <details>
+      <summary>Re-engagement list (former clients — flagged &nbsp;<span class="tag" style="background:#0d9488;font-size:11px">↺ re-engage</span>&nbsp; and surfaced regardless of cold score)</summary>
+      <textarea id="reengage" placeholder="Tickers of former clients / warm relationships, e.g. ABCD, WXYZ"></textarea>
+      <div class="note">Warm relationships convert far better than cold leads but a first-touch score can&rsquo;t see them. Listed tickers get the ↺ badge; enriched companies whose incumbent IR agency has gone stale (&gt;18mo) are auto-flagged too. Saved locally; included in the CSV.</div>
+    </details>
+  </div>
+
   <div class="note" style="margin:0 0 24px">All data from public SEC filings and public exchange data. Issuer-facing business development only — not investment advice, not investor-facing content.</div>
 </div>
 <script>
@@ -129,6 +137,11 @@ const fmtCap=v=>v==null?'—':(v>=1e9?('$'+(v/1e9).toFixed(2)+'B'):('$'+(v/1e6).
 function pipeline(){return LS.get('pipeline',{});}
 function setPipe(t,patch){const p=pipeline();p[t]=Object.assign(p[t]||{},patch);LS.set('pipeline',p);}
 function suppressed(){return new Set(($('#suppress').value||'').toUpperCase().split(/[\s,;]+/).filter(Boolean));}
+function reengageSet(){return new Set((($('#reengage')||{}).value||'').toUpperCase().split(/[\s,;]+/).filter(Boolean));}
+// A company is a re-engagement candidate if it's a flagged former client OR its
+// enriched IR-firm verdict shows a lapsed incumbent (>18mo) — both convert far
+// better than cold leads but a first-touch score can't see the relationship.
+function reengageOf(c){const t=(c.ticker||'').toUpperCase();const sc=t?SCORES[t]:null;if(t&&reengageSet().has(t))return 'prior-client';if(sc&&sc.irVerdict==='stale-agency')return 'stale-agency';return '';}
 
 async function jget(u){const r=await fetch(u);const j=await r.json();if(!r.ok)throw new Error(j.detail||j.error||('HTTP '+r.status));return j;}
 
@@ -225,10 +238,12 @@ function render(){
     const forms=[...new Set(c.events.map(e=>e.form).filter(Boolean))].join(', ');
     const whys=[...new Set(c.events.map(e=>e.why).filter(Boolean))].map(esc).join('<br>');
     const st=p.status||'';
+    const re=reengageOf(c);
+    const reBadge=re?' <span class="tag" style="background:#0d9488" title="'+(re==='prior-client'?'Former client — warm re-engagement':'Incumbent IR agency has gone stale (>18mo) — re-pitch window')+'">↺ re-engage</span>':'';
     const links=[c.ticker?'<a href="/report.html?t='+encodeURIComponent(c.ticker)+'" target="_blank" rel="noopener">report</a>':'']
       .concat(c.events.filter(e=>e.url).slice(0,3).map((e,i)=>'<a href="'+esc(e.url)+'" target="_blank" rel="noopener">filing'+(i?(i+1):'')+'</a>')).filter(Boolean).join(' · ');
     return '<tr><td>'+esc(c.latestDate)+(c.isNew?'<span class="new">NEW</span>':'')+'</td>'+
-      '<td>'+esc(c.company)+'</td><td>'+esc(c.ticker||'—')+'</td>'+
+      '<td>'+esc(c.company)+reBadge+'</td><td>'+esc(c.ticker||'—')+'</td>'+
       '<td>'+country+'</td>'+
       '<td class="biz">'+(biz?esc(biz):'<span class="note">—</span>')+'</td>'+
       '<td>'+(m?fmtCap(m.cap):'—')+'</td>'+
@@ -302,7 +317,7 @@ function renderIpos(){
 function download(){
   const pipe=pipeline();
   const list=companies(); // one row per company, matching the on-screen feed
-  const cols=['company_name','ticker','cik','country','business','phone','exchange','sector','industry','market_cap','ir_score','ir_tier','ir_firm_status','ir_firm','ir_contact_email','cautions','triggers','trigger_forms','latest_trigger_date','why_now','lead_status','lead_notes','lead_source','filing_urls','date_added'];
+  const cols=['company_name','ticker','cik','country','business','phone','exchange','sector','industry','market_cap','ir_score','ir_tier','ir_firm_status','ir_firm','ir_contact_email','reengagement','cautions','triggers','trigger_forms','latest_trigger_date','why_now','lead_status','lead_notes','lead_source','filing_urls','date_added'];
   const today=new Date().toISOString().slice(0,10);
   // Neutralize spreadsheet formula injection incl. leading tab/CR variants.
   const guard=v=>{const s=String(v==null?'':v);return /^[=+\-@\t\r]/.test(s)?("'"+s):s;};
@@ -315,7 +330,7 @@ function download(){
     const urls=[...new Set(c.events.map(e=>e.url).filter(Boolean))].join(' ');
     const biz=sc.industry||(m&&m.industry)||'';
     const irLabel=sc.irVerdict?((IRV[sc.irVerdict]||[sc.irVerdict])[0]):'';
-    return [c.company,c.ticker,c.cik,sc.country||'',biz,sc.phone||'',m?m.exch:'',m?m.sector:'',m?m.industry:'',m?m.cap:'',sc.score==null?'':sc.score,sc.tier||'',irLabel,sc.irFirm||'',sc.irEmail||'',(sc.cautions||[]).join('; '),labels,forms,c.latestDate,whys,p.status||'New',p.note||'','ir-lead-feed',urls,today].map(escC).join(',');
+    return [c.company,c.ticker,c.cik,sc.country||'',biz,sc.phone||'',m?m.exch:'',m?m.sector:'',m?m.industry:'',m?m.cap:'',sc.score==null?'':sc.score,sc.tier||'',irLabel,sc.irFirm||'',sc.irEmail||'',reengageOf(c),(sc.cautions||[]).join('; '),labels,forms,c.latestDate,whys,p.status||'New',p.note||'','ir-lead-feed',urls,today].map(escC).join(',');
   }));
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/csv'}));
   a.download='ir_lead_feed_'+today+'.csv';a.click();
@@ -323,6 +338,8 @@ function download(){
 $('#run').onclick=run; $('#dl').onclick=download; $('#score').onclick=enrichLeads; $('#scope').onchange=()=>{renderBuckets();render();};
 $('#suppress').value=LS.get('suppressRaw','');
 $('#suppress').oninput=()=>{LS.set('suppressRaw',$('#suppress').value);renderBuckets();render();};
+$('#reengage').value=LS.get('reengageRaw','');
+$('#reengage').oninput=()=>{LS.set('reengageRaw',$('#reengage').value);render();};
 run(); // Monday-morning page: this week's triggers load themselves
 (function(){var b=document.getElementById('theme');function u(){if(b)b.textContent=document.body.classList.contains('dark')?'☀ Light':'☾ Dark';}if(localStorage.getItem('theme')==='dark')document.body.classList.add('dark');u();if(b)b.onclick=function(){document.body.classList.toggle('dark');localStorage.setItem('theme',document.body.classList.contains('dark')?'dark':'light');u();};})();
 </script>
