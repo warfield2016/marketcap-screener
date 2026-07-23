@@ -220,6 +220,10 @@ function downloadCSV(){
       (H.outsideHolders||[]).forEach(x=>{const r=x.research||{}; rows.push(['Shareholder (>5% '+x.form+'): '+x.holder,
         [x.date||'', x.filingUrl||'', r.linkedin?'LinkedIn: '+r.linkedin:'', (r.emailGuesses||[]).length?'email guess: '+r.emailGuesses.join(' / '):''].filter(Boolean).join(' | ')]);});
     }
+    if(dp.inst&&(dp.inst.institutionalHolders||[]).length){
+      dp.inst.institutionalHolders.forEach(x=>rows.push(['Shareholder (institution 13F): '+x.holder,
+        [(x.sharesNum!=null?x.sharesNum.toLocaleString():x.shares||'')+' sh', x.valueUsd!=null?'$'+x.valueUsd.toLocaleString():'', x.changePct?'chg '+x.changePct:'', x.date||'', x.url||''].filter(Boolean).join(' | ')]));
+    }
   }
   if(CUR.deep&&CUR.deep.short&&CUR.deep.short.shortShares!=null){const sd=CUR.deep.short; rows.push(['Short shares', sd.shortShares]); rows.push(['Days to cover', sd.daysToCover==null?'':sd.daysToCover]); rows.push(['Short change %'+(sd.windowFrom?(' vs '+sd.windowFrom):''), sd.windowChangePct==null?'':sd.windowChangePct]); rows.push(['Short settlement', sd.settlement||'']); }
   const guard=v=>{const s=String(v==null?'':v);return /^[=+\-@]/.test(s)?("'"+s):s;};
@@ -306,7 +310,7 @@ async function loadDeep(){
         ${tbl('Operating costs (FY)', finR.operatingCosts, 'SEC XBRL','May not sum to total expenses.')}
       </div>${vol}
       <div class="muted" style="font-size:11.5px;margin-top:10px">Breakdowns show the most recent value each item is tagged with in SEC XBRL; stale and untagged lines are hidden, so itemized rows may not sum to the total. Officer names come from Form 3/4/5 insider filings; analyst and institutional data from NASDAQ public pages; IR-firm detection scans press releases filed to EDGAR (partial coverage). Executive pay is parsed best-effort from the proxy. Not investment advice.</div></div>
-      ${holdersPanel(holdR)}
+      ${holdersPanel(holdR,instR)}
       <div class="panel noprint">
         <button id="loadPeers" class="ghost">Compare to sector peers</button>
         <button id="draftEmail" class="ghost">Draft outreach email</button>
@@ -319,13 +323,13 @@ async function loadDeep(){
     $('#deepStatus').textContent=''; const dp=btn.closest('.panel'); if(dp)dp.style.display='none'; else btn.style.display='none';
   }catch(e){ $('#deepStatus').innerHTML='<span class="err">'+esc(e.message||e)+' — </span>'; btn.disabled=false; btn.style.display=''; btn.textContent='Retry deep data'; }
 }
-function holdersPanel(h){
-  if(h&&h.error){
-    return '<div class="panel"><div class="sec"><h3>Shareholders &amp; holdings <span class="tag">SEC Forms 3/4/5 + 13D/13G</span></h3><div class="muted">Ownership data was temporarily unavailable (SEC/EDGAR did not respond in time). This does not mean there are no holders — re-run the report to retry.</div></div></div>';
-  }
-  const ins=(h&&h.insiders)||[], out=(h&&h.outsideHolders)||[];
-  if(!ins.length && !out.length){
-    return '<div class="panel"><div class="sec"><h3>Shareholders &amp; holdings <span class="tag">SEC Forms 3/4/5 + 13D/13G</span></h3><div class="muted">No insider (Form 3/4/5) or &gt;5% (SC 13D/13G) filings found for this ticker. When a company has no recent insider trades, open its DEF 14A proxy for the beneficial-ownership table.</div></div></div>';
+function holdersPanel(h, inst){
+  const secErr=!!(h&&h.error);
+  const ins=(h&&!h.error&&h.insiders)||[], out=(h&&!h.error&&h.outsideHolders)||[];
+  const instList=(inst&&inst.institutionalHolders)||[];
+  if(!ins.length && !out.length && !instList.length){
+    const msg=secErr?'Ownership data was temporarily unavailable (SEC/NASDAQ did not respond in time) — re-run the report to retry.':'No disclosed holders found (no Form 3/4/5, 13D/13G or 13F on file). When a company has no recent filings, open its DEF 14A proxy for the beneficial-ownership table.';
+    return '<div class="panel"><div class="sec"><h3>Shareholders &amp; holdings <span class="tag">SEC 3/4/5 + 13D/13G + 13F</span></h3><div class="muted">'+msg+'</div></div></div>';
   }
   const contact=(r)=>{
     if(!r) return '';
@@ -348,16 +352,31 @@ function holdersPanel(h){
     return `<tr style="border-bottom:1px solid #f1f5f9"><td style="padding:5px 8px;vertical-align:top">${nm}${own}</td><td style="padding:5px 8px;text-align:right;vertical-align:top;white-space:nowrap">${shares}</td><td style="padding:5px 8px;text-align:right;vertical-align:top;white-space:nowrap">${val}</td><td style="padding:5px 8px;vertical-align:top;white-space:nowrap;font-size:11.5px">${src}</td><td style="padding:5px 8px;vertical-align:top">${contact(x.research)}</td></tr>`;
   };
   const th='<tr style="text-align:left;border-bottom:1px solid #e2e8f0"><th style="padding:5px 8px">Holder</th><th style="padding:5px 8px;text-align:right">Shares</th><th style="padding:5px 8px;text-align:right">$ value</th><th style="padding:5px 8px">Filing / source</th><th style="padding:5px 8px">Contact research</th></tr>';
-  let html='<div class="panel"><div class="sec" style="grid-column:1/-1"><h3>Shareholders &amp; holdings <span class="tag">SEC Forms 3/4/5 + 13D/13G</span></h3>';
+  const instTh='<tr style="text-align:left;border-bottom:1px solid #e2e8f0"><th style="padding:5px 8px">Institution</th><th style="padding:5px 8px;text-align:right">Shares</th><th style="padding:5px 8px;text-align:right">$ value</th><th style="padding:5px 8px;text-align:right">Chg</th><th style="padding:5px 8px">As of</th></tr>';
+  const instRow=(x)=>{
+    const nm=x.url?('<a href="'+esc(x.url)+'" target="_blank" rel="noopener">'+esc(x.holder)+' ↗</a>'):('<b>'+esc(x.holder)+'</b>');
+    const sh=(x.sharesNum!=null)?x.sharesNum.toLocaleString():esc(x.shares||'—');
+    const val=(x.valueUsd!=null)?money(x.valueUsd):'—';
+    const c=String(x.changePct||''), cn=c.replace(/[^0-9.\-]/g,'');
+    const col=/^-/.test(cn)?'#dc2626':((/new/i.test(c)||/[1-9]/.test(cn))?'#166534':'#64748b');
+    return '<tr style="border-bottom:1px solid #f1f5f9"><td style="padding:5px 8px">'+nm+'</td><td style="padding:5px 8px;text-align:right;white-space:nowrap">'+sh+'</td><td style="padding:5px 8px;text-align:right;white-space:nowrap">'+val+'</td><td style="padding:5px 8px;text-align:right;white-space:nowrap;font-size:11.5px;color:'+col+'">'+esc(c)+'</td><td style="padding:5px 8px;white-space:nowrap;font-size:11.5px">'+esc(x.date||'')+'</td></tr>';
+  };
+  let html='<div class="panel"><div class="sec" style="grid-column:1/-1"><h3>Shareholders &amp; holdings <span class="tag">SEC 3/4/5 + 13D/13G + 13F</span></h3>';
+  if(secErr) html+='<div class="tag" style="color:#b45309;margin:4px 0">SEC insider / &gt;5% data was temporarily unavailable — showing institutional holders only. Re-run to retry.</div>';
   if(ins.length){
-    html+='<div class="tag" style="margin:4px 0">Insiders — officers, directors &amp; 10% owners (Form 3/4/5). $ value = shares × '+((h.priceUsed!=null)?('current price $'+esc(h.priceUsed)):'last filed trade price')+'.</div>';
+    html+='<div class="tag" style="margin:4px 0">Insiders — officers, directors &amp; 10% owners (Form 3/4/5). $ value = shares × '+((h&&h.priceUsed!=null)?('current price $'+esc(h.priceUsed)):'last filed trade price')+'.</div>';
     html+='<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:13px">'+th+ins.map(x=>row(x,false)).join('')+'</table></div>';
+  }
+  if(instList.length){
+    const n=instList.length;
+    html+='<div class="tag" style="margin:12px 0 4px">Institutional holders — funds &amp; asset managers (13F, via NASDAQ)'+((inst&&inst.institutionalPct!=null)?' · '+esc(inst.institutionalPct)+'% of shares held':'')+' · '+n+' shown'+(n>=100?' (top 100 by value)':'')+'.</div>';
+    html+='<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:13px">'+instTh+instList.map(instRow).join('')+'</table></div>';
   }
   if(out.length){
     html+='<div class="tag" style="margin:12px 0 4px">Outside &gt;5% holders (SC 13D/13G). Open the filing for the exact share count &amp; percentage.</div>';
     html+='<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:13px">'+th+out.map(x=>row(x,true)).join('')+'</table></div>';
   }
-  html+='<div class="muted" style="font-size:11px;margin-top:8px">'+esc((h&&h.contactNote)||'')+'</div>';
+  html+='<div class="muted" style="font-size:11px;margin-top:8px">Disclosed holders only — insiders (Form 3/4/5), &gt;5% owners (13D/13G) and institutions (13F). Retail shares held in street name (via DTC/Cede &amp; Co) are not publicly disclosed anywhere, so a complete holder-by-holder cap table isn\'t obtainable. '+esc((h&&h.contactNote)||'')+'</div>';
   html+='</div></div>';
   return html;
 }

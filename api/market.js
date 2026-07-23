@@ -47,7 +47,7 @@ async function analysts(ticker, res) {
 
 // ---- institutional holdings ----
 async function inst(ticker, res) {
-  const r = await fetchT("https://api.nasdaq.com/api/company/" + nasdaqSym(ticker) + "/institutional-holdings?limit=10&type=TOTAL&sortColumn=marketValue&sortOrder=DESC", { headers: NH }, 10000);
+  const r = await fetchT("https://api.nasdaq.com/api/company/" + nasdaqSym(ticker) + "/institutional-holdings?limit=100&type=TOTAL&sortColumn=marketValue&sortOrder=DESC", { headers: NH }, 12000);
   if (!r.ok) { const e = new Error("upstream HTTP " + r.status); e.status = r.status; throw e; }
   const d = ((await r.json()) || {}).data || {};
   const os = d.ownershipSummary || {};
@@ -64,11 +64,27 @@ async function inst(ticker, res) {
     if (label.includes("new")) newPos = int0(row.holders);
     else if (label.includes("sold out")) soldOut = int0(row.holders);
   }
-  const top = (((d.holdingsTransactions || {}).table || {}).rows || []).slice(0, 10).map((h) => ({ holder: h.ownerName || "", shares: h.sharesHeld || "", value: h.marketValue || "" }));
+  // Full 13F institutional-holder list (funds/asset managers holding the stock).
+  // NASDAQ reports marketValue "In 1,000s", so ×1000 for a true dollar figure.
+  const num = (s) => { const n = parseFloat(String(s || "").replace(/[^0-9.\-]/g, "")); return isFinite(n) ? n : null; };
+  const rows = (((d.holdingsTransactions || {}).table || {}).rows || []);
+  const institutionalHolders = rows.map((h) => {
+    const v = num(h.marketValue);
+    return {
+      holder: h.ownerName || "", date: h.date || "",
+      shares: h.sharesHeld || "", sharesNum: num(h.sharesHeld),
+      changePct: h.sharesChangePCT || "", changeShares: h.sharesChange || "",
+      valueUsd: v != null ? Math.round(v * 1000) : null,
+      url: h.url ? ("https://www.nasdaq.com" + h.url) : null,
+    };
+  });
+  const top = institutionalHolders.slice(0, 10).map((h) => ({ holder: h.holder, shares: h.shares, value: h.valueUsd }));
   res.setHeader("Cache-Control", "s-maxage=86400, stale-while-revalidate=172800");
   return res.status(200).json({
     ticker, institutionalPct: instPct, holders, increased, decreased, newPositions: newPos, soldOut,
-    topHolders: top, source: "nasdaq institutional holdings (13F)",
+    topHolders: top, institutionalHolders,
+    institutionalHolderCount: institutionalHolders.length,
+    source: "nasdaq institutional holdings (13F)",
   });
 }
 
