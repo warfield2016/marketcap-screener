@@ -31,6 +31,9 @@
     "api/officers.js": {
       "maxDuration": 60
     },
+    "api/holders.js": {
+      "maxDuration": 60
+    },
     "api/irfirm.js": {
       "maxDuration": 60
     },

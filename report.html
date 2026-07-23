@@ -135,7 +135,7 @@ async function build(){
         <div class="muted" style="font-size:11.5px;margin-top:10px">Phone and HQ are the company's stated values from SEC filings. IR email is a best-effort guess from the website domain and is not verified. Market cap and price are from NASDAQ and may lag. Financials are the latest values tagged in SEC XBRL. Not investment advice.</div>
       </div>
       <div class="panel noprint">
-        <button id="loadDeep" class="ghost">Load deep data — liabilities, cash, costs, 90-day volume, exec pay</button>
+        <button id="loadDeep" class="ghost">Loading full report…</button>
         <span id="deepStatus" class="status" style="margin-left:8px"></span>
       </div>
       <div id="deepOut"></div>`;
@@ -143,6 +143,7 @@ async function build(){
     $('#pdf').disabled=false; $('#csv').disabled=false;
     $('#loadbiz').onclick=loadBiz;
     $('#loadDeep').onclick=loadDeep;
+    loadDeep(); // auto-load the deep section (incl. Shareholders) — no extra click
   }catch(e){ $('#status').innerHTML='<span class="err">'+esc(e.message||e)+'</span>'; }
   finally{ $('#go').disabled=false; }
 }
@@ -213,19 +214,26 @@ function downloadCSV(){
     if(dp.inst&&dp.inst.institutionalPct!=null){rows.push(['Institutional %', dp.inst.institutionalPct]); rows.push(['Institutional holders', dp.inst.holders==null?'':dp.inst.holders]);}
     if(dp.ir&&dp.ir.verdict){rows.push(['IR firm verdict', dp.ir.verdict]); if(dp.ir.detectedFirm)rows.push(['Detected IR firm', dp.ir.detectedFirm.firm+' (last seen '+(dp.ir.detectedFirm.lastSeen||'')+')']); if(dp.ir.contactEmail)rows.push(['IR contact email (from releases)', dp.ir.contactEmail]);}
     if(dp.vis&&dp.vis.realCount90d!=null){rows.push(['Earned media stories (90d)', dp.vis.realCount90d]); rows.push(['Own press releases (90d)', dp.vis.wireCount90d==null?'':dp.vis.wireCount90d]); if(dp.vis.lastReal)rows.push(['Last real mention', dp.vis.lastReal.date+' ('+dp.vis.lastReal.source+')']); if((dp.vis.promoFlags||[]).length)rows.push(['Paid-promotion footprint', dp.vis.promoFlags.map(p=>p.source).join('; ')]);}
+    if(dp.hold){const H=dp.hold;
+      (H.insiders||[]).forEach(x=>{const r=x.research||{}; rows.push(['Shareholder (insider): '+x.name+(x.role?' ('+x.role+')':''),
+        [x.shares!=null?(+x.shares).toLocaleString()+' sh':'', x.valueUsd!=null?'$'+x.valueUsd.toLocaleString():'', x.ownership||'', ((x.form||'')+' '+(x.asOf||'')).trim(), x.filingUrl||'', r.linkedin?'LinkedIn: '+r.linkedin:'', (r.emailGuesses||[]).length?'email guess: '+r.emailGuesses.join(' / '):''].filter(Boolean).join(' | ')]);});
+      (H.outsideHolders||[]).forEach(x=>{const r=x.research||{}; rows.push(['Shareholder (>5% '+x.form+'): '+x.holder,
+        [x.date||'', x.filingUrl||'', r.linkedin?'LinkedIn: '+r.linkedin:'', (r.emailGuesses||[]).length?'email guess: '+r.emailGuesses.join(' / '):''].filter(Boolean).join(' | ')]);});
+    }
   }
   if(CUR.deep&&CUR.deep.short&&CUR.deep.short.shortShares!=null){const sd=CUR.deep.short; rows.push(['Short shares', sd.shortShares]); rows.push(['Days to cover', sd.daysToCover==null?'':sd.daysToCover]); rows.push(['Short change %'+(sd.windowFrom?(' vs '+sd.windowFrom):''), sd.windowChangePct==null?'':sd.windowChangePct]); rows.push(['Short settlement', sd.settlement||'']); }
   const guard=v=>{const s=String(v==null?'':v);return /^[=+\-@]/.test(s)?("'"+s):s;};
-  const e=v=>{const s=guard(v);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;};
+  const e=v=>{const s=guard(v);return /[",\r\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;};
   const csv=rows.map(r=>r.map(e).join(',')).join('\n');
   const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
   a.download=(d.ticker||'company')+'_report.csv'; a.click();
 }
 async function loadDeep(){
   const t=(CUR.d&&CUR.d.ticker)||''; if(!t)return;
-  const btn=$('#loadDeep'); btn.disabled=true; $('#deepStatus').textContent='Pulling financials, volume, pay, leadership, coverage, ownership and IR-firm intel…';
+  const btn=$('#loadDeep'); btn.disabled=true; btn.style.display='none'; $('#deepStatus').textContent='Loading full report — financials, volume, pay, leadership, coverage, shareholders, short interest and IR-firm intel…';
   try{
-    const [finR,volR,compR,tenR,sigR,shortR,offR,anR,instR,irR,visR]=await Promise.all([
+    const _q=(CUR.d&&CUR.d.quote)||{}; const _dom=(CUR.d&&CUR.d.website)||'';
+    const [finR,volR,compR,tenR,sigR,shortR,offR,anR,instR,irR,visR,holdR]=await Promise.all([
       fetch('/api/financials?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
       fetch('/api/volume?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
       fetch('/api/comp?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
@@ -236,10 +244,11 @@ async function loadDeep(){
       fetch('/api/analysts?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
       fetch('/api/inst?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
       fetch('/api/irfirm?ticker='+encodeURIComponent(t)).then(r=>r.json()).catch(()=>({})),
-      fetch('/api/visibility?ticker='+encodeURIComponent(t)+'&name='+encodeURIComponent((CUR.d&&CUR.d.name)||'')).then(r=>r.json()).catch(()=>({}))
+      fetch('/api/visibility?ticker='+encodeURIComponent(t)+'&name='+encodeURIComponent((CUR.d&&CUR.d.name)||'')).then(r=>r.json()).catch(()=>({})),
+      fetch('/api/holders?ticker='+encodeURIComponent(t)+'&price='+encodeURIComponent(_q.price||'')+'&domain='+encodeURIComponent(_dom)).then(r=>r.json()).catch(()=>({error:'network'}))
     ]);
     if(tenR&&tenR.employees!==undefined) CUR.employees=tenR.employees;
-    CUR.deep={fin:finR,vol:volR,comp:compR,sig:sigR,short:shortR,off:offR,an:anR,inst:instR,ir:irR,vis:visR}; CUR.sig=sigR;
+    CUR.deep={fin:finR,vol:volR,comp:compR,sig:sigR,short:shortR,off:offR,an:anR,inst:instR,ir:irR,vis:visR,hold:holdR}; CUR.sig=sigR;
     const cur=(finR.currency)||'USD'; const cu=v=>cur==='USD'?money(v):(v==null?'—':cur+' '+Math.round(v).toLocaleString());
     const tbl=(title,rows,tag,note)=> (rows&&rows.length)?`<div class="sec"><h3>${title}${tag?` <span class="tag">${tag}</span>`:''}</h3>${rows.map(r=>kv(esc(r.label), cu(r.value), r.asOf||'')).join('')}${note?`<div class="tag" style="margin-top:4px">${note}</div>`:''}</div>`:`<div class="sec"><h3>${title}</h3><div class="muted">Not separately tagged in XBRL.</div></div>`;
     const vol=(volR&&volR.days&&volR.days.length)?volChart(volR):'<div class="sec" style="grid-column:1/-1"><h3>90-day volume</h3><div class="muted">No daily price history available for this ticker.</div></div>';
@@ -297,6 +306,7 @@ async function loadDeep(){
         ${tbl('Operating costs (FY)', finR.operatingCosts, 'SEC XBRL','May not sum to total expenses.')}
       </div>${vol}
       <div class="muted" style="font-size:11.5px;margin-top:10px">Breakdowns show the most recent value each item is tagged with in SEC XBRL; stale and untagged lines are hidden, so itemized rows may not sum to the total. Officer names come from Form 3/4/5 insider filings; analyst and institutional data from NASDAQ public pages; IR-firm detection scans press releases filed to EDGAR (partial coverage). Executive pay is parsed best-effort from the proxy. Not investment advice.</div></div>
+      ${holdersPanel(holdR)}
       <div class="panel noprint">
         <button id="loadPeers" class="ghost">Compare to sector peers</button>
         <button id="draftEmail" class="ghost">Draft outreach email</button>
@@ -307,7 +317,49 @@ async function loadDeep(){
     $('#loadPeers').onclick=loadPeers;
     $('#draftEmail').onclick=draftEmail;
     $('#deepStatus').textContent=''; const dp=btn.closest('.panel'); if(dp)dp.style.display='none'; else btn.style.display='none';
-  }catch(e){ $('#deepStatus').innerHTML='<span class="err">'+esc(e.message||e)+'</span>'; btn.disabled=false; }
+  }catch(e){ $('#deepStatus').innerHTML='<span class="err">'+esc(e.message||e)+' — </span>'; btn.disabled=false; btn.style.display=''; btn.textContent='Retry deep data'; }
+}
+function holdersPanel(h){
+  if(h&&h.error){
+    return '<div class="panel"><div class="sec"><h3>Shareholders &amp; holdings <span class="tag">SEC Forms 3/4/5 + 13D/13G</span></h3><div class="muted">Ownership data was temporarily unavailable (SEC/EDGAR did not respond in time). This does not mean there are no holders — re-run the report to retry.</div></div></div>';
+  }
+  const ins=(h&&h.insiders)||[], out=(h&&h.outsideHolders)||[];
+  if(!ins.length && !out.length){
+    return '<div class="panel"><div class="sec"><h3>Shareholders &amp; holdings <span class="tag">SEC Forms 3/4/5 + 13D/13G</span></h3><div class="muted">No insider (Form 3/4/5) or &gt;5% (SC 13D/13G) filings found for this ticker. When a company has no recent insider trades, open its DEF 14A proxy for the beneficial-ownership table.</div></div></div>';
+  }
+  const contact=(r)=>{
+    if(!r) return '';
+    if(r.kind==='entity') return r.web?`<a href="${esc(r.web)}" target="_blank" rel="noopener">web ↗</a>`:'';
+    const links=[];
+    if(r.linkedin) links.push(`<a href="${esc(r.linkedin)}" target="_blank" rel="noopener">LinkedIn ↗</a>`);
+    if(r.rocketreach) links.push(`<a href="${esc(r.rocketreach)}" target="_blank" rel="noopener">RocketReach ↗</a>`);
+    if(r.hunter) links.push(`<a href="${esc(r.hunter)}" target="_blank" rel="noopener">Hunter ↗</a>`);
+    if(r.apollo) links.push(`<a href="${esc(r.apollo)}" target="_blank" rel="noopener">Apollo ↗</a>`);
+    let o='<div style="display:flex;gap:8px;flex-wrap:wrap;font-size:11.5px">'+links.join('')+'</div>';
+    if((r.emailGuesses||[]).length) o+='<div class="muted" style="font-size:11px;margin-top:2px" title="Unverified pattern guess — verify via a finder link before using">guess: '+r.emailGuesses.map(esc).join(' · ')+'</div>';
+    return o;
+  };
+  const row=(x,isOut)=>{
+    const nm='<b>'+esc(x.name||x.holder)+'</b>'+(x.role?' <span class="muted" style="font-size:11px">'+esc(x.role)+'</span>':'');
+    const own=(!isOut&&x.ownership)?'<br><span class="muted" style="font-size:11px">'+esc(x.ownership)+'</span>':'';
+    const shares=isOut?'<span class="muted" style="font-size:11px">see filing</span>':(x.shares!=null?(+x.shares).toLocaleString():'—');
+    const val=isOut?'':(x.valueUsd!=null?money(x.valueUsd):'—');
+    const src=x.filingUrl?`<a href="${esc(x.filingUrl)}" target="_blank" rel="noopener">${esc(x.form||'filing')} ${esc(x.asOf||x.date||'')} ↗</a>`:esc(((x.form||'')+' '+(x.asOf||x.date||'')).trim());
+    return `<tr style="border-bottom:1px solid #f1f5f9"><td style="padding:5px 8px;vertical-align:top">${nm}${own}</td><td style="padding:5px 8px;text-align:right;vertical-align:top;white-space:nowrap">${shares}</td><td style="padding:5px 8px;text-align:right;vertical-align:top;white-space:nowrap">${val}</td><td style="padding:5px 8px;vertical-align:top;white-space:nowrap;font-size:11.5px">${src}</td><td style="padding:5px 8px;vertical-align:top">${contact(x.research)}</td></tr>`;
+  };
+  const th='<tr style="text-align:left;border-bottom:1px solid #e2e8f0"><th style="padding:5px 8px">Holder</th><th style="padding:5px 8px;text-align:right">Shares</th><th style="padding:5px 8px;text-align:right">$ value</th><th style="padding:5px 8px">Filing / source</th><th style="padding:5px 8px">Contact research</th></tr>';
+  let html='<div class="panel"><div class="sec" style="grid-column:1/-1"><h3>Shareholders &amp; holdings <span class="tag">SEC Forms 3/4/5 + 13D/13G</span></h3>';
+  if(ins.length){
+    html+='<div class="tag" style="margin:4px 0">Insiders — officers, directors &amp; 10% owners (Form 3/4/5). $ value = shares × '+((h.priceUsed!=null)?('current price $'+esc(h.priceUsed)):'last filed trade price')+'.</div>';
+    html+='<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:13px">'+th+ins.map(x=>row(x,false)).join('')+'</table></div>';
+  }
+  if(out.length){
+    html+='<div class="tag" style="margin:12px 0 4px">Outside &gt;5% holders (SC 13D/13G). Open the filing for the exact share count &amp; percentage.</div>';
+    html+='<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:13px">'+th+out.map(x=>row(x,true)).join('')+'</table></div>';
+  }
+  html+='<div class="muted" style="font-size:11px;margin-top:8px">'+esc((h&&h.contactNote)||'')+'</div>';
+  html+='</div></div>';
+  return html;
 }
 function sigPanel(s){
   if(!s||s.score==null) return '';
