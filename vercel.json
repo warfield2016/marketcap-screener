@@ -31,9 +31,6 @@
     "api/officers.js": {
       "maxDuration": 60
     },
-    "api/holders.js": {
-      "maxDuration": 60
-    },
     "api/irfirm.js": {
       "maxDuration": 60
     },
@@ -79,6 +76,10 @@
     {
       "source": "/api/visibility",
       "destination": "/api/market?kind=visibility"
+    },
+    {
+      "source": "/api/holders",
+      "destination": "/api/market?kind=holders"
     },
     {
       "source": "/api/profile",

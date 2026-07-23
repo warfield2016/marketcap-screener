@@ -21,6 +21,7 @@ const REWRITES = {
   "/api/otc": ["/api/lists", { kind: "otc" }],
   "/api/visibility": ["/api/market", { kind: "visibility" }],
   "/api/profile": ["/api/market", { kind: "profile" }],
+  "/api/holders": ["/api/market", { kind: "holders" }],
 };
 
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml" };
