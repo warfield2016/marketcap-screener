@@ -101,8 +101,8 @@ async function build(){
             <h3>Contacts</h3>
             ${kv('Phone', esc(d.phone)||'—','SEC filing')}
             ${kv('HQ', esc(addr),'SEC filing')}
-            ${kv('Website', safeUrl(d.website)?`<a href="${esc(safeUrl(d.website))}" target="_blank" rel="noopener">${esc(d.website)}</a>`:esc(d.website)||'—')}
-            ${kv('IR email', d.emailGuess?esc(d.emailGuess):'—', esc(d.emailNote||''))}
+            ${kv('Website', '<span id="cWebsite">'+(safeUrl(d.website)?`<a href="${esc(safeUrl(d.website))}" target="_blank" rel="noopener">${esc(d.website)}</a>`:(esc(d.website)||'—'))+'</span>')}
+            ${kv('IR email', '<span id="cEmail">'+(d.emailGuess?esc(d.emailGuess):'—')+'</span>', '<span id="cEmailNote">'+esc(d.emailNote||'')+'</span>')}
             ${kv('SEC filings', `<a href="${esc(d.secUrl)}" target="_blank" rel="noopener">EDGAR ↗</a>`)}
             ${kv('Latest '+(fl.annualForm||'10-K'), fl.tenKUrl?`<a href="${esc(fl.tenKUrl)}" target="_blank" rel="noopener">${esc(fl.latest10K||'open')} ↗</a>`:esc(fl.latest10K||'—'))}
           </div>
@@ -253,6 +253,13 @@ async function loadDeep(){
     ]);
     if(tenR&&tenR.employees!==undefined) CUR.employees=tenR.employees;
     CUR.deep={fin:finR,vol:volR,comp:compR,sig:sigR,short:shortR,off:offR,an:anR,inst:instR,ir:irR,vis:visR,hold:holdR}; CUR.sig=sigR;
+    // Backfill the Contacts panel from the domain /api/holders resolved via NASDAQ
+    // (SEC's website is usually blank), so Website + IR email populate for most companies.
+    const dom=holdR&&holdR.domainUsed;
+    if(dom){
+      if(!CUR.d.website){ CUR.d.website='https://'+dom; const cw=$('#cWebsite'); if(cw) cw.innerHTML='<a href="'+esc('https://'+dom)+'" target="_blank" rel="noopener">'+esc(dom)+'</a>'; }
+      if(!CUR.d.emailGuess){ CUR.d.emailGuess='ir@'+dom; CUR.d.emailNote='guessed from NASDAQ profile domain, unverified'; const ce=$('#cEmail'); if(ce) ce.textContent='ir@'+dom; const cen=$('#cEmailNote'); if(cen) cen.textContent='guessed from NASDAQ profile domain, unverified'; }
+    }
     const cur=(finR.currency)||'USD'; const cu=v=>cur==='USD'?money(v):(v==null?'—':cur+' '+Math.round(v).toLocaleString());
     const tbl=(title,rows,tag,note)=> (rows&&rows.length)?`<div class="sec"><h3>${title}${tag?` <span class="tag">${tag}</span>`:''}</h3>${rows.map(r=>kv(esc(r.label), cu(r.value), r.asOf||'')).join('')}${note?`<div class="tag" style="margin-top:4px">${note}</div>`:''}</div>`:`<div class="sec"><h3>${title}</h3><div class="muted">Not separately tagged in XBRL.</div></div>`;
     const vol=(volR&&volR.days&&volR.days.length)?volChart(volR):'<div class="sec" style="grid-column:1/-1"><h3>90-day volume</h3><div class="muted">No daily price history available for this ticker.</div></div>';

@@ -264,6 +264,18 @@ async function profile(ticker, res) {
     source: "api.nasdaq.com company-profile",
   });
 }
+// Company website from NASDAQ's profile (CompanyUrl). SEC's submissions website
+// is almost always blank, so THIS is what lets per-person email guesses actually
+// generate. Returns "" on any failure (email guesses just stay empty).
+async function nasdaqWebsite(ticker) {
+  try {
+    const r = await fetchT("https://api.nasdaq.com/api/company/" + nasdaqSym(ticker) + "/company-profile", { headers: NH }, 8000);
+    if (!r.ok) return "";
+    const d = ((await r.json()) || {}).data || {};
+    const v = d.CompanyUrl && typeof d.CompanyUrl === "object" ? d.CompanyUrl.value : d.CompanyUrl;
+    return String(v || "").trim();
+  } catch (e) { return ""; }
+}
 
 // ---- whole-market short interest (FINRA consolidated, bulk) ----
 // One response covers every listed symbol, so the screener can fill 2,000+
@@ -464,13 +476,21 @@ async function outsideHolders(cik10, deadline) {
     res.setHeader("Access-Control-Allow-Origin", "*");
       const q = (req && req.query) || {};
     const price = numOf(q.price);           // current market price (frontend passes CUR quote)
-    const domain = (q.domain || "").trim(); // company website domain for email guesses
+    let domain = (q.domain || "").trim();   // caller-supplied domain (usually empty)
     if (!ticker) return res.status(400).json({ error: "pass ?ticker=SYMBOL" });
     try {
       const cik = (await tmap())[ticker];
       if (!cik) return res.status(404).json({ error: "ticker not found: " + ticker });
       const cik10 = String(cik).padStart(10, "0");
-      const sub = await jget("https://data.sec.gov/submissions/CIK" + cik10 + ".json", 9000);
+      // Resolve the company domain from NASDAQ (parallel with submissions, zero
+      // added latency) when the caller didn't supply one — this is what makes
+      // email guesses generate, since SEC's website field is almost always blank.
+      const [sub, domResolved] = await Promise.all([
+        jget("https://data.sec.gov/submissions/CIK" + cik10 + ".json", 9000),
+        domain ? Promise.resolve(domain) : nasdaqWebsite(ticker),
+      ]);
+      domain = domResolved || domain || "";
+      const domainClean = domain.replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\/.*$/, "").trim().toLowerCase();
       const company = sub.name || "";
       const rec = ((sub.filings || {}).recent) || {};
       const forms = rec.form || [], dates = rec.filingDate || [], accs = rec.accessionNumber || [], docs = rec.primaryDocument || [];
@@ -518,7 +538,7 @@ async function outsideHolders(cik10, deadline) {
               filingUrl: acc ? ("https://www.sec.gov/Archives/edgar/data/" + parseInt(cik10, 10) + "/" + acc + "/" + doc) : null,
               source: "SEC Form " + (forms[i] || "3/4/5"),
               isEntity: isEntity(raw),
-              research: research(name, company, domain, true), // insider → employer is the subject company
+              research: research(name, company, domainClean, true), // insider → employer is the subject company
             };
           }
         } catch (e) { /* skip unreadable filing */ }
@@ -529,12 +549,13 @@ async function outsideHolders(cik10, deadline) {
       const outside = await outsideHolders(cik10, deadline);
       // Finder links for outside holders, but NO email guess (their employer isn't
       // the subject company, so the subject's domain would be the wrong domain).
-      for (const h of outside) h.research = research(h.holder, company, domain, false);
-  
+      for (const h of outside) h.research = research(h.holder, company, domainClean, false);
+
       res.setHeader("Cache-Control", "s-maxage=43200, stale-while-revalidate=86400");
       return res.status(200).json({
         ticker, cik: cik10, company,
         priceUsed: price != null ? price : null,
+        domainUsed: domainClean || null,
         insiders,
         outsideHolders: outside,
         counts: { insiders: insiders.length, outsideHolders: outside.length },
