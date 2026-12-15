@@ -3,7 +3,7 @@
 // the window, from EDGAR full-text search run UNSCOPED (no company filter) —
 // forms + date window + the structured 8-K items[] array. This is the
 // Monday-morning call list generator.
-const SEC_H = { "User-Agent": "MarketCapScreener/1.0 (contact@example.com)", "Accept": "application/json" };
+const SEC_H = { "User-Agent": "MarketCapScreener/1.0 (" + (process.env.SEC_CONTACT || "contact@example.com") + ")", "Accept": "application/json" };
 async function fetchT(url, opts, ms) { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms || 12000); try { return await fetch(url, Object.assign({ signal: c.signal }, opts || {})); } finally { clearTimeout(t); } }
 
 const d10 = (d) => d.toISOString().slice(0, 10);

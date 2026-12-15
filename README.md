@@ -1,4 +1,8 @@
-# IR Lead-Gen Screener
+# US Market-Cap Screener and IR Lead Finder
+
+[![tests](https://github.com/warfield2016/marketcap-screener/actions/workflows/test.yml/badge.svg)](https://github.com/warfield2016/marketcap-screener/actions/workflows/test.yml)
+
+**Live:** https://marketcap-screener-web.vercel.app
 
 A web app for finding and qualifying **investor-relations leads** among US
 micro/small-cap public companies — built entirely on free, key-less public
@@ -64,8 +68,34 @@ preview). Optional env vars unlock more:
   leads (incumbent-IR-firm detection beyond EDGAR, CFO LinkedIn lookup);
   Google Programmable Search free tier is 100 queries/day, the cron uses ~10
 
+## Does the score work?
+Partly. `backtest/` tests it against 338 past investor-relations engagements
+found in public filings, and 1,014 companies that filed 10-Ks in the same years.
+
+| | IR engagements | Comparison companies |
+|---|---|---|
+| Mean score 30 days before | 10.3 | 7.7 |
+| Share in the top tenth of scores | 16.3% | 8.8% |
+| Live S-1/S-3 registration | 34% | 21% |
+| Late filing notice | 35% | 49% |
+
+- The very top scores are more common among companies that hired an IR firm, but
+  the 40+ tier is **not** (2.7% against 2.9%).
+- Late filings point the wrong way, so that signal needs a lower weight.
+- Analyst, ownership, volume and media data can't be rebuilt for past dates, so
+  only the filing-based part of the score was tested.
+
+Use it to sort a list for research, not to predict who will sign. Full results:
+[backtest/report.md](backtest/report.md).
+
 ## Run locally
-`node dev-server.js` → http://localhost:3210 (no Vercel CLI needed).
+Needs Node 18 or later and no packages.
+
+```bash
+export SEC_CONTACT="you@example.com"   # the SEC asks for a contact email
+node dev-server.js                     # http://localhost:3210
+npm test
+```
 
 ## Documentation
 Full usage guide — every page, endpoint, the scoring model, and
@@ -78,3 +108,10 @@ Vercel's Git integration for auto-deploy on push.
 All data comes from public SEC filings and public exchange pages. This tool is
 for issuer-facing business development only — it is not investment advice and
 produces no investor-facing content.
+
+## About this repository
+Built from June to July 2026 in a private repository and published in December
+2026. Commit dates are original; commit messages were shortened and some files
+removed to keep private details out.
+
+MIT licensed.

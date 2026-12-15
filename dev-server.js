@@ -46,10 +46,11 @@ http
     }
     const p = u.pathname === "/" ? "/index.html" : u.pathname;
     const file = path.join(__dirname, path.normalize(p).replace(/^([.][.][/\\])+/, ""));
-    if (file.startsWith(__dirname) && fs.existsSync(file) && fs.statSync(file).isFile()) {
+    const hidden = path.relative(__dirname, file).split(path.sep).some((x) => x.startsWith("."));
+    if (!hidden && file.startsWith(__dirname + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile()) {
       res.setHeader("Content-Type", MIME[path.extname(file)] || "application/octet-stream");
       return res.end(fs.readFileSync(file));
     }
     res.status(404).send("not found");
   })
-  .listen(PORT, () => console.log("dev server on http://localhost:" + PORT));
+  .listen(PORT, "127.0.0.1", () => console.log("dev server on http://localhost:" + PORT));

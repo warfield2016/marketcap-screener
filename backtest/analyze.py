@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Analyze backtest/panel.csv -> backtest/report.md
 
-Pre-registered metrics (docs/IMPROVEMENTS.md Track D):
+Pre-registered metrics (fixed before the first run):
   1. Label-vs-control separation at T-30: mean score, tier mix, lift at
      Hot threshold and per score-decile
   2. Timing validity (paired, self-controlled): same company scored at

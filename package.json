@@ -1,12 +1,14 @@
 {
-  "name": "nasdaq-marketcap-screener",
+  "name": "marketcap-screener",
   "version": "1.0.0",
   "private": true,
-  "description": "Web screener for US-listed companies by market cap (NASDAQ/NYSE/AMEX).",
+  "description": "Screens US-listed companies by market cap and scores their investor-relations need from public SEC and NASDAQ data.",
   "engines": {
     "node": ">=18"
   },
   "scripts": {
-    "dev": "node dev-server.js"
-  }
+    "dev": "node dev-server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "license": "MIT"
 }

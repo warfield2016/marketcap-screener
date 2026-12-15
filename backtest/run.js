@@ -19,7 +19,7 @@ const fs = require("fs");
 const path = require("path");
 const { computeScore } = require("../lib/score.js");
 
-const UA = { "User-Agent": "MarketCapScreener-research/1.0 (contact@example.com)" };
+const UA = { "User-Agent": "MarketCapScreener-research/1.0 (" + (process.env.SEC_CONTACT || "contact@example.com") + ")" };
 const CACHE = path.join(__dirname, "cache");
 fs.mkdirSync(CACHE, { recursive: true });
 const MAX_LABELS = parseInt(process.argv[2], 10) || 400;

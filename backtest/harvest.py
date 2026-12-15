@@ -10,11 +10,11 @@ Sources:
 Output: backtest/ground_truth.csv  (cik,ticker,name,firm,date,source,detail)
 Dedupe: one label per (cik|company, firm) per 365 days, earliest date kept.
 """
-import csv, json, re, sys, time, urllib.request, urllib.parse
+import csv, json, os, re, sys, time, urllib.request, urllib.parse
 from pathlib import Path
 
 OUT = Path(__file__).parent / "ground_truth.csv"
-UA = {"User-Agent": "MarketCapScreener-research/1.0 (contact@example.com)"}
+UA = {"User-Agent": f"MarketCapScreener-research/1.0 ({os.environ.get('SEC_CONTACT', 'contact@example.com')})"}
 BROWSER = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 FIRMS = ["Hayden IR", "RedChip", "MZ Group", "MZ North America", "CORE IR",

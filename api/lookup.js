@@ -2,7 +2,7 @@
 // Live single-company enrichment from SEC (contacts, financials, filing-index)
 // plus a best-effort NASDAQ quote. Mirrors the local enrich/verify tools.
 
-const SEC_UA = "MarketCapScreener/1.0 (contact@example.com)";
+const SEC_UA = "MarketCapScreener/1.0 (" + (process.env.SEC_CONTACT || "contact@example.com") + ")";
 const SEC_H = { "User-Agent": SEC_UA, "Accept": "application/json" };
 
 let TMAP = null; // cached across warm invocations

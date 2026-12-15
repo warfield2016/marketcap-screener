@@ -81,7 +81,7 @@ async function ipos(req, res) {
   return res.status(200).json({ monthsCovered: months(n), priced, upcoming, filed, source: "nasdaq ipo calendar" });
 }
 
-const SECH = { "User-Agent": "MarketCapScreener/1.0 (contact@example.com)", "Accept": "application/json" };
+const SECH = { "User-Agent": "MarketCapScreener/1.0 (" + (process.env.SEC_CONTACT || "contact@example.com") + ")", "Accept": "application/json" };
 function humanCap(v) { if (v == null) return ""; if (v >= 1e9) return "$" + (v / 1e9).toFixed(2) + "B"; if (v >= 1e6) return "$" + (v / 1e6).toFixed(1) + "M"; return "$" + Math.round(v).toLocaleString("en-US"); }
 // Public float (dei:EntityPublicFloat) is the ONLY bulk, keyless dollar-size
 // metric available for OTC names — NASDAQ doesn't quote them and Yahoo/Stooq

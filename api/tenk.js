@@ -3,7 +3,7 @@
 // cleaned text excerpt plus the filing URL. Best-effort extraction across the
 // many 10-K HTML layouts; always returns a link to the full filing.
 
-const SEC_H = { "User-Agent": "MarketCapScreener/1.0 (contact@example.com)", "Accept": "application/json" };
+const SEC_H = { "User-Agent": "MarketCapScreener/1.0 (" + (process.env.SEC_CONTACT || "contact@example.com") + ")", "Accept": "application/json" };
 let TMAP = null;
 const MAXFETCH = 3000000; // cap processing to first ~3MB of the doc
 const MAXOUT = 16000;     // characters of business text to return

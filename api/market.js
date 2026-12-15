@@ -186,7 +186,7 @@ const PROMO = /new to the street|redchip|uptick newswire|stock day media|smallca
 let NAMEMAP = null;
 async function secName(ticker) {
   if (!NAMEMAP) {
-    const r = await fetchT("https://www.sec.gov/files/company_tickers.json", { headers: { "User-Agent": "MarketCapScreener/1.0 (contact@example.com)" } }, 12000);
+    const r = await fetchT("https://www.sec.gov/files/company_tickers.json", { headers: { "User-Agent": "MarketCapScreener/1.0 (" + (process.env.SEC_CONTACT || "contact@example.com") + ")" } }, 12000);
     if (!r.ok) return "";
     const d = await r.json(); const m = {};
     for (const k in d) { const t = (d[k].ticker || "").toUpperCase(); if (t) m[t] = d[k].title || ""; }
@@ -320,7 +320,7 @@ async function shortBulk(res) {
 // Hobby cap. Reached via the /api/holders -> /api/market?kind=holders rewrite.
 // All helpers are IIFE-scoped to avoid any collision with this file's helpers.
 const holders = (function () {
-const SEC_H = { "User-Agent": "MarketCapScreener/1.0 (contact@example.com)", "Accept": "application/json" };
+const SEC_H = { "User-Agent": "MarketCapScreener/1.0 (" + (process.env.SEC_CONTACT || "contact@example.com") + ")", "Accept": "application/json" };
 let TMAP = null;
 async function fetchT(url, opts, ms) { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms || 12000); try { return await fetch(url, Object.assign({ signal: c.signal }, opts || {})); } finally { clearTimeout(t); } }
 async function jget(url, ms) { const r = await fetchT(url, { headers: SEC_H }, ms); if (!r.ok) { const e = new Error("HTTP " + r.status); e.status = r.status; throw e; } return r.json(); }
