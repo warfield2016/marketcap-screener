@@ -10,8 +10,8 @@ data (SEC EDGAR + NASDAQ). Screen the universe, watch trigger events, rank by
 who needs IR *and can pay for it*, and walk into every call with a pitch sheet.
 
 ## Pages
-- `index.html` — market-cap screener (NASDAQ/NYSE/AMEX) with **IR-fit
-  scoring**: ranks shown companies by *Need × Ability-to-pay*, fills analyst
+- `index.html` — market-cap screener (NASDAQ/NYSE/AMEX) with a draggable size
+  chart of the whole market and **IR-fit scoring**: ranks shown companies by *Need × Ability-to-pay*, fills analyst
   coverage + institutional-ownership columns, hover a score for the reasons.
 - `leads.html` — **the Monday-morning lead feed**: every company that fired an
   IR-buying trigger this week (priced offerings, S-1s, new shelves, listing
@@ -26,6 +26,9 @@ who needs IR *and can pay for it*, and walk into every call with a pitch sheet.
   (Form 3/4), analyst coverage, institutional ownership, incumbent-IR-firm
   detection, auto-generated pitch angles, financials, 10-K business
   description, exec pay, 90-day volume; PDF/CSV export.
+
+The three pages share `assets/app.css` (light, dark and print styles) and
+`assets/theme.js`.
 
 ## Scoring model (api/signals.js → lib/score.js)
 `score = Need (0-100) × Ability-to-pay (0.3-1.25) × Timing (0.6-1.25)`

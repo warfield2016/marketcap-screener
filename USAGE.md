@@ -17,10 +17,18 @@ Local: `node dev-server.js` → http://localhost:3210
 
 Builds the prospect universe by market-cap band.
 
+The page loads every listed company once, then filters in the browser, so
+changing the band, exchange or sector is instant. **Refresh data** loads it
+again. If that load fails, the page asks the API for just the selected band.
+
 **Controls**
-- **Min / Max ($M)** — market-cap band. The sellable sweet spot for IR
-  retainers is roughly $10M–$500M.
-- **Exchanges** — NASDAQ / NYSE / AMEX checkboxes.
+- **Size chart** — each bar counts the companies at that market cap, on a
+  logarithmic scale. Drag either handle, drag the whole band, or use the arrow
+  keys on a handle. The buttons under it (Nano to Mega) pick a standard size.
+  Companies under $1M are counted in the results but not drawn.
+- **Min / Max ($M)** — the same band as numbers. The sellable sweet spot for
+  IR retainers is roughly $10M–$500M.
+- **Exchanges** — NASDAQ / NYSE / AMEX, plus OTC (sized by public float).
 - **Sector** — optional exact-sector filter.
 - **Search box** — free-text filter over symbol/company/sector/industry/
   country; every action button operates on the *currently filtered* rows.
@@ -59,7 +67,7 @@ window, plus the live NASDAQ deficiency list and the IPO pipeline.
 
 **Controls**
 - **Window** — 3 / 7 / 14 days of trigger events.
-- **Cap min/max** — the band used to join market caps and (by default)
+- **Min / Max cap** — the band used to join market caps and (by default)
   filter the feed.
 - **Show** — *Only in cap band* (default) or *All triggers*; pre-IPO S-1
   registrants have no market cap yet and are always kept — they are the

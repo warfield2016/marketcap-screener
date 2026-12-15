@@ -4,117 +4,86 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>IR Lead Feed</title>
-<style>
-  :root{--card:#fff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--accent:#2563eb;--chip:#f1f5f9;--bg:#f8fafc}
-  *{box-sizing:border-box}
-  body{margin:0;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--ink);background:var(--bg)}
-  header{background:linear-gradient(120deg,#0f172a,#1e3a8a);color:#fff;padding:22px 20px}
-  .wrap{max-width:100%;margin:0 auto;padding:0 24px}
-  h1{margin:0 0 2px;font-size:20px}header p{margin:0;color:#cbd5e1;font-size:13px}
-  nav{background:#0b1220;padding:0 20px}nav .wrap{display:flex;gap:4px}
-  nav a{color:#cbd5e1;text-decoration:none;padding:11px 14px;font-size:13.5px;font-weight:600;border-bottom:3px solid transparent}
-  nav a:hover{color:#fff}nav a.active{color:#fff;border-bottom-color:#3b82f6}
-  .themebtn{margin-left:auto;background:transparent;border:1px solid #334155;color:#cbd5e1;border-radius:8px;padding:5px 12px;font-size:12.5px;font-weight:600;cursor:pointer;align-self:center}
-  .themebtn:hover{color:#fff}
-  .panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:16px auto;box-shadow:0 1px 2px rgba(0,0,0,.04)}
-  .controls{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
-  .field{display:flex;flex-direction:column;gap:4px}
-  .field>label{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
-  input[type=number],select{padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:14px;min-width:90px;background:#fff;color:var(--ink)}
-  button{cursor:pointer;border:0;border-radius:8px;padding:9px 16px;font-size:14px;font-weight:600}
-  .primary{background:var(--accent);color:#fff}.primary:disabled{opacity:.6;cursor:wait}
-  .ghost{background:var(--chip);color:var(--ink)}
-  .status{margin:10px 0 0;color:var(--muted);font-size:13px;min-height:18px}
-  .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
-  .chip{background:var(--chip);border:1px solid var(--line);border-radius:999px;padding:4px 11px;font-size:12px;color:#334155;cursor:pointer;user-select:none}
-  .chip.on{background:#1e3a8a;color:#fff;border-color:#1e3a8a}
-  .chip .n{opacity:.7;margin-left:4px}
-  .tablewrap{max-height:64vh;overflow:auto;border:1px solid var(--line);border-radius:10px;margin-top:10px}
-  table{width:100%;border-collapse:collapse;font-size:13px}
-  th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line);white-space:nowrap;vertical-align:top}
-  th{position:sticky;top:0;background:var(--bg);font-size:11.5px;text-transform:uppercase;letter-spacing:.03em;color:var(--muted);z-index:1}
-  td.why{white-space:normal;min-width:230px;max-width:380px;color:#475569;font-size:12.5px}
-  tbody tr:hover{background:#f8fafc}
-  a{color:var(--accent);text-decoration:none}
-  .err{color:#b91c1c}
-  .tag{display:inline-block;border-radius:6px;padding:1.5px 7px;font-size:11px;font-weight:700;color:#fff;margin:1px 3px 1px 0}
-  td.biz{white-space:normal;max-width:170px;font-size:12px;color:#475569}
-  td.trig{white-space:normal;max-width:200px}
-  input.nt{padding:3px 6px;font-size:12px;min-width:0;width:130px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink)}
-  .new{background:#dc2626;border-radius:6px;color:#fff;font-size:10px;padding:1px 5px;margin-left:6px;vertical-align:middle}
-  select.st{padding:3px 5px;font-size:12px;min-width:0}
-  textarea{width:100%;min-height:56px;border:1px solid var(--line);border-radius:8px;padding:8px;font:12.5px/1.4 ui-monospace,Menlo,monospace;background:#fff;color:var(--ink)}
-  .note{font-size:12px;color:var(--muted);margin-top:8px}
-  h2{font-size:15px;margin:0 0 8px}
-  summary{cursor:pointer;font-weight:600;font-size:13.5px;color:#475569}
-  body.dark{--card:#0f172a;--ink:#e5e7eb;--muted:#94a3b8;--line:#1e293b;--chip:#1e293b;--bg:#0b1220}
-  body.dark tbody tr:hover{background:#111c33}
-  body.dark input,body.dark select,body.dark textarea{background:#0b1220;color:#e5e7eb;border-color:#1e293b}
-  @media(max-width:640px){.wrap{padding:0 12px}header{padding:16px 14px}h1{font-size:18px}nav{padding:0 8px}nav a{padding:10px 8px;font-size:12px}table{font-size:12px}th,td{padding:5px 6px}}
-</style>
+<meta name="description" content="Companies that filed, raised money, changed officers or received a listing notice this week, from public SEC and exchange data." />
+<meta property="og:type" content="website" />
+<meta property="og:title" content="IR Lead Feed" />
+<meta property="og:description" content="Companies that filed, raised money, changed officers or received a listing notice this week, from public SEC and exchange data." />
+<meta property="og:url" content="https://marketcap-screener-web.vercel.app/leads.html" />
+<meta property="og:image" content="https://marketcap-screener-web.vercel.app/assets/share.png" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="theme-color" content="#1f3dff" />
+<link rel="icon" href="/favicon.ico" sizes="32x32" />
+<link rel="icon" href="/assets/icon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..600&display=swap" />
+<link rel="stylesheet" href="/assets/app.css" />
+<script src="/assets/theme.js"></script>
 </head>
 <body>
-<header><div class="wrap"><h1>IR Lead Feed</h1><p>Every company that fired an IR-buying trigger — SEC filings, deficiency notices, fresh IPOs. Ranked reasons to call, this week.</p></div></header>
-<nav><div class="wrap">
-  <a href="/">NASDAQ Screener</a>
-  <a href="/leads.html" class="active">Lead Feed</a>
-  <a href="/report.html">Company Report</a>
-  <button id="theme" class="themebtn">☾ Dark</button>
-</div></nav>
-<div class="wrap">
+<header class="field-band">
+<div class="wrap bar">
+  <a class="brand" href="/"><svg viewBox="0 0 64 64" aria-hidden="true"><g fill="#fff"><rect x="4" y="38" width="8" height="18" rx="2" opacity=".45"/><rect x="16" y="24" width="8" height="32" rx="2"/><rect x="28" y="8" width="8" height="48" rx="2"/><rect x="40" y="19" width="8" height="37" rx="2"/><rect x="52" y="34" width="8" height="22" rx="2" opacity=".45"/></g></svg>Market-Cap Screener</a>
+  <nav aria-label="Pages"><a href="/">Screener</a><a href="/leads.html" class="active" aria-current="page">Lead feed</a><a href="/report.html">Company report</a></nav>
+  <button id="theme" class="themebtn" type="button" aria-label="Switch theme"><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></svg><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg></button>
+</div>
+<div class="wrap title"><h1>IR lead feed</h1><p>Companies with a reason to call this week: SEC filings, listing notices and new IPOs.</p></div>
+</header>
+<main class="wrap">
 
   <div class="panel">
     <div class="controls">
       <div class="field"><label for="days">Window</label>
         <select id="days"><option value="7">Last 7 days</option><option value="14">Last 14 days</option><option value="3">Last 3 days</option></select>
       </div>
-      <div class="field"><label for="min">Cap min ($M)</label><input id="min" type="number" value="10" min="0" /></div>
-      <div class="field"><label for="max">Cap max ($M)</label><input id="max" type="number" value="500" min="0" /></div>
+      <div class="field"><label for="min">Min cap ($M)</label><input id="min" type="number" value="10" min="0" /></div>
+      <div class="field"><label for="max">Max cap ($M)</label><input id="max" type="number" value="500" min="0" /></div>
       <div class="field"><label for="scope">Show</label>
         <select id="scope"><option value="band">Only in cap band</option><option value="all">All triggers (incl. unmatched)</option></select>
       </div>
-      <button id="run" class="primary">Reload triggers</button>
+      <button id="run" type="button">Reload triggers</button>
       <button id="score" class="ghost" title="Score + fill phone, country, business & IR-firm status for every visible lead">Score &amp; enrich leads</button>
       <button id="dl" class="ghost">Export call list CSV</button>
     </div>
-    <div id="status" class="status">Loading this week’s triggers — EDGAR trigger feed, NASDAQ deficiency list, IPO calendar…</div>
+    <div id="status" class="status" role="status">Loading this week’s triggers — EDGAR trigger feed, NASDAQ deficiency list, IPO calendar…</div>
     <div id="buckets" class="chips"></div>
   </div>
 
-  <div class="panel" id="feedPanel" style="display:none">
-    <h2>Trigger events <span id="feedMeta" class="note" style="display:inline"></span></h2>
-    <div class="tablewrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
+  <div class="panel" id="feedPanel">
+    <h2>Trigger events <span id="feedMeta" class="note"></span></h2>
+    <div class="tablewrap" tabindex="0" role="region" aria-label="Trigger events"><table id="tbl"><thead></thead><tbody><tr><td><div class="skel" style="width:74px"></div></td><td style="width:100%"><div class="skel" style="width:52%"></div></td><td><div class="skel" style="width:110px"></div></td></tr><tr><td><div class="skel" style="width:74px"></div></td><td style="width:100%"><div class="skel" style="width:52%"></div></td><td><div class="skel" style="width:110px"></div></td></tr><tr><td><div class="skel" style="width:74px"></div></td><td style="width:100%"><div class="skel" style="width:52%"></div></td><td><div class="skel" style="width:110px"></div></td></tr><tr><td><div class="skel" style="width:74px"></div></td><td style="width:100%"><div class="skel" style="width:52%"></div></td><td><div class="skel" style="width:110px"></div></td></tr><tr><td><div class="skel" style="width:74px"></div></td><td style="width:100%"><div class="skel" style="width:52%"></div></td><td><div class="skel" style="width:110px"></div></td></tr><tr><td><div class="skel" style="width:74px"></div></td><td style="width:100%"><div class="skel" style="width:52%"></div></td><td><div class="skel" style="width:110px"></div></td></tr><tr><td><div class="skel" style="width:74px"></div></td><td style="width:100%"><div class="skel" style="width:52%"></div></td><td><div class="skel" style="width:110px"></div></td></tr></tbody></table></div>
     <div class="note">Status and notes persist in this browser (localStorage). “NEW” = not seen on your last visit. Companies without market cap didn’t match the NASDAQ screener universe — often pre-IPO S-1 filers (earliest leads) or OTC names.</div>
   </div>
 
   <div class="panel" id="defPanel" style="display:none">
-    <h2>Live listing deficiencies <span class="note" style="display:inline">— NASDAQ noncompliant list; every row has a 180-day clock and board-visible urgency</span></h2>
-    <div class="tablewrap" style="max-height:40vh"><table id="defTbl"><thead></thead><tbody></tbody></table></div>
+    <h2>Live listing deficiencies <span class="note">NASDAQ noncompliant list. Every row has a 180-day clock.</span></h2>
+    <div class="tablewrap" style="max-height:46vh" tabindex="0" role="region" aria-label="Listing deficiencies"><table id="defTbl"><thead></thead><tbody></tbody></table></div>
   </div>
 
   <div class="panel" id="ipoPanel" style="display:none">
-    <h2>IPO pipeline <span class="note" style="display:inline">— priced = must stand up IR now · filed = pitch 6-12 months early</span></h2>
-    <div class="tablewrap" style="max-height:40vh"><table id="ipoTbl"><thead></thead><tbody></tbody></table></div>
+    <h2>IPO pipeline <span class="note">Priced: must stand up IR now. Filed: pitch 6 to 12 months early.</span></h2>
+    <div class="tablewrap" style="max-height:46vh" tabindex="0" role="region" aria-label="IPO pipeline"><table id="ipoTbl"><thead></thead><tbody></tbody></table></div>
   </div>
 
   <div class="panel">
     <details>
       <summary>Suppression list (existing clients, burned leads — hidden from feed &amp; export)</summary>
-      <textarea id="suppress" placeholder="Tickers separated by spaces/commas/newlines, e.g. ABCD, EFGH"></textarea>
+      <textarea id="suppress" aria-label="Suppressed tickers" placeholder="Tickers separated by spaces/commas/newlines, e.g. ABCD, EFGH"></textarea>
       <div class="note">Saved locally. Applied before display and before CSV export.</div>
     </details>
   </div>
 
   <div class="panel">
     <details>
-      <summary>Re-engagement list (former clients — flagged &nbsp;<span class="tag" style="background:#0d9488;font-size:11px">↺ re-engage</span>&nbsp; and surfaced regardless of cold score)</summary>
-      <textarea id="reengage" placeholder="Tickers of former clients / warm relationships, e.g. ABCD, WXYZ"></textarea>
-      <div class="note">Warm relationships convert far better than cold leads but a first-touch score can&rsquo;t see them. Listed tickers get the ↺ badge; enriched companies whose incumbent IR agency has gone stale (&gt;18mo) are auto-flagged too. Saved locally; included in the CSV.</div>
+      <summary>Re-engagement list (former clients — flagged &nbsp;<span class="tag" style="--c:#0d9488">re-engage</span>&nbsp; and surfaced regardless of cold score)</summary>
+      <textarea id="reengage" aria-label="Re-engagement tickers" placeholder="Tickers of former clients / warm relationships, e.g. ABCD, WXYZ"></textarea>
+      <div class="note">Warm relationships convert far better than cold leads but a first-touch score can&rsquo;t see them. Listed tickers get the re-engage badge; enriched companies whose incumbent IR agency has gone stale (&gt;18mo) are auto-flagged too. Saved locally; included in the CSV.</div>
     </details>
   </div>
 
   <div class="note" style="margin:0 0 24px">All data from public SEC filings and public exchange data. Issuer-facing business development only — not investment advice, not investor-facing content.</div>
-</div>
+</main>
 <script>
 const $=s=>document.querySelector(s);
 const LS={get(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v==null?d:v;}catch(e){return d;}},set(k,v){localStorage.setItem(k,JSON.stringify(v));}};
@@ -124,7 +93,6 @@ let FEED=[], CAPMAP={}, ACTIVE=new Set(), DEF=[], IPO=[], SEEN_PREV={}, SORTBY='
 const ENRKEY='enr_'+new Date().toISOString().slice(0,10);
 const SCORES=LS.get(ENRKEY,{});
 function saveScores(){LS.set(ENRKEY,SCORES);}
-const TIERCOL={Hot:'#dc2626',Warm:'#ea580c',Watch:'#0891b2',Low:'#64748b',Avoid:'#374151'};
 const STATUSES=["","New","Contacted","Meeting","Proposal","Won","Lost","Bad timing"];
 const BUCKET_META={
   raised:["Raised money","#166534"], registering:["Registering (S-1/F-1)","#1d4ed8"], shelf:["New shelf","#0e7490"],
@@ -171,7 +139,7 @@ async function run(){
     $('#feedPanel').style.display='block';
     $('#defPanel').style.display=DEF.length?'block':'none';
     $('#ipoPanel').style.display=IPO?'block':'none';
-  }catch(e){ $('#status').innerHTML='<span class="err">'+esc(e.message||e)+'</span>'; }
+  }catch(e){ if(!FEED.length)$('#feedPanel').style.display='none'; $('#status').innerHTML='<span class="err">The feed didn’t load: '+esc(e.message||e)+'. Press Reload triggers to try again.</span>'; }
   finally{ $('#run').disabled=false; }
 }
 function inScope(e,sup){
@@ -183,8 +151,8 @@ function renderBuckets(){
   const counts={}; const sup=suppressed();
   for(const e of FEED){ if(!inScope(e,sup))continue; counts[e.bucket]=(counts[e.bucket]||0)+1; }
   $('#buckets').innerHTML=Object.entries(BUCKET_META).filter(([k])=>counts[k]).map(([k,[label]])=>
-    '<span class="chip '+(ACTIVE.has(k)?'on':'')+'" data-b="'+k+'">'+esc(label)+'<span class="n">'+counts[k]+'</span></span>').join('');
-  $('#buckets').querySelectorAll('.chip').forEach(c=>c.onclick=()=>{const b=c.dataset.b; if(ACTIVE.has(b))ACTIVE.delete(b);else ACTIVE.add(b); renderBuckets(); render();});
+    '<button type="button" class="chip '+(ACTIVE.has(k)?'on':'')+'" aria-pressed="'+ACTIVE.has(k)+'" data-b="'+k+'">'+esc(label)+'<span class="n">'+counts[k]+'</span></button>').join('');
+  $('#buckets').querySelectorAll('.chip').forEach(c=>c.onclick=()=>{const b=c.dataset.b; if(ACTIVE.has(b))ACTIVE.delete(b);else ACTIVE.add(b); renderBuckets(); render(); const n=$('#buckets [data-b="'+b+'"]');if(n)n.focus();});
 }
 // Group the visible events into ONE row per company, collecting every trigger
 // as its own label — so a company that fired three 8-Ks appears once, not three
@@ -216,49 +184,50 @@ const IRV={'no-ir-presence':['greenfield','#166534'],'no-known-agency':['in-hous
 function irfirmCell(sc){
   if(!sc||sc.irVerdict==null) return '<span class="note">—</span>';
   const v=IRV[sc.irVerdict]||[sc.irVerdict,'#64748b'];
-  return '<span class="tag" style="background:'+v[1]+'">'+esc(v[0])+'</span>'+(sc.irFirm?' <span class="note">'+esc(sc.irFirm)+'</span>':'');
+  return '<span class="tag" style="--c:'+v[1]+'">'+esc(v[0])+'</span>'+(sc.irFirm?' <span class="note">'+esc(sc.irFirm)+'</span>':'');
 }
 function render(){
   const pipe=pipeline();
   const list=companies();
   if(SORTBY==='score') list.sort((a,b)=>(((SCORES[b.ticker]||{}).score??-1))-(((SCORES[a.ticker]||{}).score??-1))||(a.latestDate<b.latestDate?1:-1));
   else list.sort((a,b)=>a.latestDate<b.latestDate?1:-1);
-  $('#tbl thead').innerHTML='<tr><th>Latest</th><th>Company</th><th>Ticker</th><th>Country</th><th>Business</th><th>Mkt cap</th><th id="scoreHead" style="cursor:pointer" title="click to sort by score">IR score</th><th>Phone</th><th>IR firm</th><th>Triggers</th><th class="why">Why now</th><th>Status</th><th>Notes</th><th>Links</th></tr>';
+  $('#tbl thead').innerHTML='<tr><th>Latest</th><th>Company</th><th>Ticker</th><th class="num">Mkt cap</th><th>Triggers</th><th class="why">Why now</th><th>Business</th><th id="scoreHead" class="sortable" tabindex="0" title="Click to sort by score">IR score</th><th>Phone</th><th>IR firm</th><th>Country</th><th>Status</th><th>Notes</th><th>Links</th></tr>';
   $('#tbl tbody').innerHTML=list.map(c=>{
     const m=c.ticker?CAPMAP[c.ticker]:null;
     const sc=c.ticker?SCORES[c.ticker]:null;
     const p=pipe[c.key]||{};
     const scoreCell=sc&&sc.score!=null
-      ?'<td style="color:'+(TIERCOL[sc.tier]||'#475569')+';font-weight:700" title="'+esc(((sc.matched||[]).concat((sc.cautions||[]).map(x=>'⚠ '+x))).join('\n'))+'">'+sc.score+(sc.tier==='Avoid'?'✕':'')+'</td>'
-      :(sc&&sc.scoreErr?'<td style="color:#b91c1c" title="scoring failed — click Score &amp; enrich to retry">!</td>':'<td class="note">—</td>');
+      ?'<td class="tier-'+esc(sc.tier||'Low')+'" title="'+esc(((sc.matched||[]).concat((sc.cautions||[]).map(x=>'⚠ '+x))).join('\n'))+'">'+sc.score+(sc.tier==='Avoid'?' avoid':'')+'</td>'
+      :(sc&&sc.scoreErr?'<td class="bad" title="scoring failed — click Score &amp; enrich to retry">!</td>':'<td class="note">—</td>');
     const country=sc&&sc.country?esc(sc.country):'<span class="note">—</span>';
     const biz=(sc&&sc.industry)||(m&&m.industry)||'';
     const phone=sc&&sc.phone?esc(sc.phone):'<span class="note">—</span>';
-    const tags=c.buckets.map(b=>{const bm=BUCKET_META[b]||[b,'#64748b'];const u=(c.unv&&c.unv.has(b))?'<span title="Item covers multiple event types — open the filing or score the lead to confirm">?</span>':'';return '<span class="tag" style="background:'+bm[1]+'">'+esc(bm[0])+u+'</span>';}).join('');
+    const tags=c.buckets.map(b=>{const bm=BUCKET_META[b]||[b,'#64748b'];const u=(c.unv&&c.unv.has(b))?'<span title="Item covers multiple event types — open the filing or score the lead to confirm">?</span>':'';return '<span class="tag" style="--c:'+bm[1]+'">'+esc(bm[0])+u+'</span>';}).join('');
     const forms=[...new Set(c.events.map(e=>e.form).filter(Boolean))].join(', ');
     const whys=[...new Set(c.events.map(e=>e.why).filter(Boolean))].map(esc).join('<br>');
     const st=p.status||'';
     const re=reengageOf(c);
-    const reBadge=re?' <span class="tag" style="background:#0d9488" title="'+(re==='prior-client'?'Former client — warm re-engagement':'Incumbent IR agency has gone stale (>18mo) — re-pitch window')+'">↺ re-engage</span>':'';
+    const reBadge=re?' <span class="tag" style="--c:#0d9488" title="'+(re==='prior-client'?'Former client — warm re-engagement':'Incumbent IR agency has gone stale (>18mo) — re-pitch window')+'">re-engage</span>':'';
     const links=[c.ticker?'<a href="/report.html?t='+encodeURIComponent(c.ticker)+'" target="_blank" rel="noopener">report</a>':'']
       .concat(c.events.filter(e=>e.url).slice(0,3).map((e,i)=>'<a href="'+esc(e.url)+'" target="_blank" rel="noopener">filing'+(i?(i+1):'')+'</a>')).filter(Boolean).join(' · ');
     return '<tr><td>'+esc(c.latestDate)+(c.isNew?'<span class="new">NEW</span>':'')+'</td>'+
       '<td>'+esc(c.company)+reBadge+'</td><td>'+esc(c.ticker||'—')+'</td>'+
-      '<td>'+country+'</td>'+
+      '<td class="num">'+(m?fmtCap(m.cap):'—')+'</td>'+
+      '<td class="trig">'+tags+' <span class="note">'+esc(forms)+'</span></td>'+
+      '<td class="why">'+whys+(m&&m.sector?'<br><span class="note">· '+esc(m.sector)+'</span>':'')+'</td>'+
       '<td class="biz">'+(biz?esc(biz):'<span class="note">—</span>')+'</td>'+
-      '<td>'+(m?fmtCap(m.cap):'—')+'</td>'+
       scoreCell+
       '<td>'+phone+'</td>'+
       '<td>'+irfirmCell(sc)+'</td>'+
-      '<td class="trig">'+tags+' <span class="note">'+esc(forms)+'</span></td>'+
-      '<td class="why">'+whys+(m&&m.sector?'<br><span class="note">· '+esc(m.sector)+'</span>':'')+'</td>'+
-      '<td><select class="st" data-k="'+esc(c.key)+'">'+STATUSES.map(s=>'<option'+(s===st?' selected':'')+'>'+s+'</option>').join('')+'</select></td>'+
-      '<td><input class="nt" data-k="'+esc(c.key)+'" value="'+esc(p.note||'')+'" placeholder="note…" /></td>'+
+      '<td>'+country+'</td>'+
+      '<td><select class="st" aria-label="Lead status" data-k="'+esc(c.key)+'">'+STATUSES.map(s=>'<option'+(s===st?' selected':'')+'>'+s+'</option>').join('')+'</select></td>'+
+      '<td><input class="nt" aria-label="Lead notes" data-k="'+esc(c.key)+'" value="'+esc(p.note||'')+'" placeholder="Add a note" /></td>'+
       '<td>'+links+'</td></tr>';
   }).join('');
   $('#tbl tbody').querySelectorAll('select.st').forEach(s=>s.onchange=()=>setPipe(s.dataset.k,{status:s.value,updated:new Date().toISOString().slice(0,10)}));
   $('#tbl tbody').querySelectorAll('input.nt').forEach(n=>n.oninput=()=>setPipe(n.dataset.k,{note:n.value}));
   const sh=$('#scoreHead'); if(sh)sh.onclick=()=>{SORTBY=SORTBY==='score'?'date':'score';render();};
+  if(sh)sh.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();sh.click();$('#scoreHead').focus();}};
 }
 async function enrichLeads(){
   const list=companies().filter(c=>c.ticker&&CAPMAP[c.ticker]);
@@ -341,7 +310,6 @@ $('#suppress').oninput=()=>{LS.set('suppressRaw',$('#suppress').value);renderBuc
 $('#reengage').value=LS.get('reengageRaw','');
 $('#reengage').oninput=()=>{LS.set('reengageRaw',$('#reengage').value);render();};
 run(); // Monday-morning page: this week's triggers load themselves
-(function(){var b=document.getElementById('theme');function u(){if(b)b.textContent=document.body.classList.contains('dark')?'☀ Light':'☾ Dark';}if(localStorage.getItem('theme')==='dark')document.body.classList.add('dark');u();if(b)b.onclick=function(){document.body.classList.toggle('dark');localStorage.setItem('theme',document.body.classList.contains('dark')?'dark':'light');u();};})();
 </script>
 </body>
 </html>

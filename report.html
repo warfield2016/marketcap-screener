@@ -4,81 +4,61 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Company Report</title>
-<style>
-  :root{--card:#fff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--accent:#2563eb;--chip:#f1f5f9;--bg:#f8fafc}
-  *{box-sizing:border-box}
-  body{margin:0;font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--ink);background:var(--bg)}
-  header{background:linear-gradient(120deg,#0f172a,#1e3a8a);color:#fff;padding:22px 20px}
-  .wrap{max-width:100%;margin:0 auto;padding:0 24px}
-  h1{margin:0 0 2px;font-size:20px}header p{margin:0;color:#cbd5e1;font-size:13px}
-  nav{background:#0b1220;padding:0 20px}nav .wrap{display:flex;gap:4px;max-width:100%}
-  nav a{color:#cbd5e1;text-decoration:none;padding:11px 14px;font-size:13.5px;font-weight:600;border-bottom:3px solid transparent}
-  nav a:hover{color:#fff}nav a.active{color:#fff;border-bottom-color:#3b82f6}
-  .panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:16px auto;box-shadow:0 1px 2px rgba(0,0,0,.04)}
-  input{padding:10px 12px;border:1px solid var(--line);border-radius:8px;font-size:16px;text-transform:uppercase;width:190px}
-  button{cursor:pointer;border:0;border-radius:8px;padding:10px 16px;font-size:14px;font-weight:600;background:var(--accent);color:#fff}
-  button.ghost{background:var(--chip);color:var(--ink)}
-  .status{color:var(--muted);font-size:13px;margin:10px 0;min-height:18px}
-  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-  @media(max-width:680px){.grid{grid-template-columns:1fr}}
-  .sec h3{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#475569}
-  .kv{display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px dashed #eef2f7;font-size:13.5px}
-  .kv span:first-child{color:#475569}.kv b{font-variant-numeric:tabular-nums;text-align:right}
-  .flag{display:inline-block;background:#fee2e2;color:#b91c1c;border-radius:6px;padding:2px 8px;font-size:12px;margin:2px 4px 2px 0}
-  .ok{background:#dcfce7;color:#166534}
-  a{color:var(--accent);text-decoration:none}.err{color:#b91c1c}
-  .big{font-size:22px;font-weight:700}
-  .muted{color:var(--muted)}.tag{font-size:11px;color:#64748b;font-weight:400}
-  .biz{white-space:pre-wrap;font-size:13.5px;color:#1f2937;max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:12px;background:#fcfdff}
-  .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-  @media print{nav,.noprint{display:none!important}header{background:#0f172a!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}.panel{break-inside:avoid;box-shadow:none}body{background:#fff}}
-  .themebtn{margin-left:auto;background:transparent;border:1px solid #334155;color:#cbd5e1;border-radius:8px;padding:5px 12px;font-size:12.5px;font-weight:600;cursor:pointer;align-self:center}
-  .themebtn:hover{color:#fff}
-  body.dark{--card:#0f172a;--ink:#e5e7eb;--muted:#94a3b8;--line:#1e293b;--chip:#1e293b;--bg:#0b1220}
-  body.dark .biz{background:#0b1220}
-  body.dark svg{background:#0b1220!important}
-  @media(max-width:640px){
-    .wrap{padding:0 12px}
-    header{padding:16px 14px}
-    h1{font-size:18px}
-    nav{padding:0 8px}
-    nav a{padding:10px 9px;font-size:12.5px}
-    input{width:100%}
-  }
-</style>
+<meta name="description" content="Contacts, financials, trading volume, pay, coverage, shareholders and filings for any US-listed company, on one page." />
+<meta property="og:type" content="website" />
+<meta property="og:title" content="Company Report" />
+<meta property="og:description" content="Contacts, financials, trading volume, pay, coverage, shareholders and filings for any US-listed company, on one page." />
+<meta property="og:url" content="https://marketcap-screener-web.vercel.app/report.html" />
+<meta property="og:image" content="https://marketcap-screener-web.vercel.app/assets/share.png" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="theme-color" content="#1f3dff" />
+<link rel="icon" href="/favicon.ico" sizes="32x32" />
+<link rel="icon" href="/assets/icon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..600&display=swap" />
+<link rel="stylesheet" href="/assets/app.css" />
+<script src="/assets/theme.js"></script>
 </head>
 <body>
-<header><div class="wrap"><h1>Company Report</h1><p>Live pull from SEC and NASDAQ: contacts, financials, filings, and the 10-K business description. Export to PDF or CSV.</p></div></header>
-<nav><div class="wrap">
-  <a href="/">NASDAQ Screener</a>
-  <a href="/leads.html">Lead Feed</a>
-  <a href="/report.html" class="active">Company Report</a>
-  <button id="theme" class="themebtn">☾ Dark</button>
-</div></nav>
-<div class="wrap">
-  <div class="panel noprint">
-    <div class="toolbar">
-      <input id="t" placeholder="Ticker e.g. ACU" />
-      <button id="go">Build report</button>
-      <button id="pdf" class="ghost" disabled>Download PDF</button>
-      <button id="csv" class="ghost" disabled>Download CSV</button>
-    </div>
-    <div id="status" class="status">Enter a ticker and press Build report.</div>
-  </div>
-  <div id="out"></div>
+<header class="field-band">
+<div class="wrap bar">
+  <a class="brand" href="/"><svg viewBox="0 0 64 64" aria-hidden="true"><g fill="#fff"><rect x="4" y="38" width="8" height="18" rx="2" opacity=".45"/><rect x="16" y="24" width="8" height="32" rx="2"/><rect x="28" y="8" width="8" height="48" rx="2"/><rect x="40" y="19" width="8" height="37" rx="2"/><rect x="52" y="34" width="8" height="22" rx="2" opacity=".45"/></g></svg>Market-Cap Screener</a>
+  <nav aria-label="Pages"><a href="/">Screener</a><a href="/leads.html">Lead feed</a><a href="/report.html" class="active" aria-current="page">Company report</a></nav>
+  <button id="theme" class="themebtn" type="button" aria-label="Switch theme"><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></svg><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg></button>
 </div>
+<div class="wrap title"><h1>Company report</h1><p>Live from SEC filings and NASDAQ. Save it as a PDF or CSV.</p></div>
+</header>
+<main class="wrap">
+  <section class="panel noprint" aria-label="Find a company">
+    <form class="toolbar" id="find">
+      <input id="t" class="ticker" aria-label="Ticker symbol" placeholder="Ticker, e.g. ACU" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+      <button id="go">Build report</button>
+      <button id="pdf" type="button" class="ghost" disabled>Download PDF</button>
+      <button id="csv" type="button" class="ghost" disabled>Download CSV</button>
+    </form>
+    <div id="status" class="status" role="status"></div>
+  </section>
+  <div id="out"><section class="panel blank">
+    <h2>Enter a ticker to build its report</h2>
+    <p>You get contacts, financials, trading volume, executive pay, analyst coverage, shareholders and recent filings on one page.</p>
+    <button type="button" class="ghost" data-try="ACU">ACU</button> <button type="button" class="ghost" data-try="KO">KO</button> <button type="button" class="ghost" data-try="AAPL">AAPL</button>
+  </section></div>
+</main>
 <script>
 const $=s=>document.querySelector(s);
 let CUR={};
 function money(v){ if(v==null||v==='')return '—'; v=+v; const s=v<0?'-':''; const a=Math.abs(v); if(a>=1e9)return s+'$'+(a/1e9).toFixed(2)+'B'; if(a>=1e6)return s+'$'+(a/1e6).toFixed(1)+'M'; if(a>=1e3)return s+'$'+Math.round(a).toLocaleString(); return s+'$'+a; }
-function kv(k,v,tag){return `<div class="kv"><span>${k}${tag?` <span class="tag">${tag}</span>`:''}</span><b>${v}</b></div>`;}
+function kv(k,v,tag){return `<div class="kv"><span>${k}${tag?` <span class="src">${tag}</span>`:''}</span><b>${v}</b></div>`;}
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
 function safeUrl(u){try{const x=new URL(String(u||''),location.href);return /^https?:$/.test(x.protocol)?x.href:'';}catch(e){return '';}}
 
 async function build(){
   const t=($('#t').value||'').trim().toUpperCase(); if(!t)return;
   $('#go').disabled=true; $('#pdf').disabled=true; $('#csv').disabled=true;
-  $('#status').textContent='Pulling SEC + NASDAQ data for '+t+'…'; $('#out').innerHTML='';
+  $('#status').textContent='Pulling SEC and NASDAQ data for '+t+'…'; document.title=t+' report · Market-Cap Screener';
+  $('#out').innerHTML='<section class="panel" aria-hidden="true"><div class="skel" style="width:38%;height:28px"></div><div class="grid" style="margin-top:26px">'+Array(4).fill('<div>'+['30%','100%','92%','96%','84%'].map(w=>'<div class="skel" style="width:'+w+';margin-bottom:14px"></div>').join('')+'</div>').join('')+'</div></section>';
   try{
     const r=await fetch('/api/lookup?ticker='+encodeURIComponent(t)); const d=await r.json();
     if(!r.ok) throw new Error(d.detail||d.error||('HTTP '+r.status));
@@ -115,7 +95,7 @@ async function build(){
             <div>${flags.join(' ')}</div>
           </div>
           <div class="sec">
-            <h3>Financials — latest filed <span class="tag">SEC XBRL</span></h3>
+            <h3>Financials — latest filed <span class="src">SEC XBRL</span></h3>
             ${kv('Cash & equivalents', cu(f.Cash))}
             ${kv('Total liabilities', cu(f.TotalLiabilities))}
             ${kv('Total assets', cu(f.TotalAssets))}
@@ -127,12 +107,12 @@ async function build(){
             ${kv('Cash runway', d.runwayMonths!=null?(d.runwayMonths+' mo'):'—')}
           </div>
           <div class="sec">
-            <h3>Business description <span class="tag">10-K / 20-F</span></h3>
+            <h3>Business description <span class="src">10-K / 20-F</span></h3>
             <div id="bizbox" class="muted">Not loaded yet.</div>
             <button id="loadbiz" class="ghost noprint" style="margin-top:8px">Load business description</button>
           </div>
         </div>
-        <div class="muted" style="font-size:11.5px;margin-top:10px">Phone and HQ are the company's stated values from SEC filings. IR email is a best-effort guess from the website domain and is not verified. Market cap and price are from NASDAQ and may lag. Financials are the latest values tagged in SEC XBRL. Not investment advice.</div>
+        <div class="muted" style="font-size:13px;margin-top:10px">Phone and HQ are the company's stated values from SEC filings. IR email is a best-effort guess from the website domain and is not verified. Market cap and price are from NASDAQ and may lag. Financials are the latest values tagged in SEC XBRL. Not investment advice.</div>
       </div>
       <div class="panel noprint">
         <button id="loadDeep" class="ghost">Loading full report…</button>
@@ -144,7 +124,7 @@ async function build(){
     $('#loadbiz').onclick=loadBiz;
     $('#loadDeep').onclick=loadDeep;
     loadDeep(); // auto-load the deep section (incl. Shareholders) — no extra click
-  }catch(e){ $('#status').innerHTML='<span class="err">'+esc(e.message||e)+'</span>'; }
+  }catch(e){ $('#out').innerHTML=''; $('#status').innerHTML='<span class="err">'+esc(e.message||e)+'</span>'; }
   finally{ $('#go').disabled=false; }
 }
 async function loadBiz(){
@@ -156,8 +136,8 @@ async function loadBiz(){
     if(!r.ok) throw new Error(d.detail||d.error||('HTTP '+r.status));
     CUR.business=d.business||''; CUR.tenKUrl=d.tenKUrl||''; CUR.employees=d.employees||null;
     const note=(d.isolated?'':'Could not isolate Item 1 cleanly; showing the opening of the filing. ')+(d.truncated?'Truncated — open the full 10-K for the rest.':'');
-    const emp=d.employees?`<div class="kv"><span>Employees <span class="tag">10-K</span></span><b>${(+d.employees.count).toLocaleString()}</b></div>`:'';
-    $('#bizbox').innerHTML=`${emp}${d.tenKUrl?`<div style="margin-bottom:6px"><a href="${esc(d.tenKUrl)}" target="_blank" rel="noopener">Full ${esc(d.form||'10-K')} ${esc(d.tenKDate||'')} ↗</a></div>`:''}<div class="biz">${esc(d.business||'(empty)')}</div>${note?`<div class="tag" style="margin-top:6px">${esc(note)}</div>`:''}`;
+    const emp=d.employees?`<div class="kv"><span>Employees <span class="src">10-K</span></span><b>${(+d.employees.count).toLocaleString()}</b></div>`:'';
+    $('#bizbox').innerHTML=`${emp}${d.tenKUrl?`<div style="margin-bottom:6px"><a href="${esc(d.tenKUrl)}" target="_blank" rel="noopener">Full ${esc(d.form||'10-K')} ${esc(d.tenKDate||'')} ↗</a></div>`:''}<div class="prose">${esc(d.business||'(empty)')}</div>${note?`<div class="src" style="margin-top:6px">${esc(note)}</div>`:''}`;
     btn.style.display='none';
   }catch(e){ $('#bizbox').innerHTML='<span class="err">'+esc(e.message||e)+'</span>'; btn.disabled=false; btn.textContent='Retry'; }
 }
@@ -261,7 +241,7 @@ async function loadDeep(){
       if(!CUR.d.emailGuess){ CUR.d.emailGuess='ir@'+dom; CUR.d.emailNote='guessed from NASDAQ profile domain, unverified'; const ce=$('#cEmail'); if(ce) ce.textContent='ir@'+dom; const cen=$('#cEmailNote'); if(cen) cen.textContent='guessed from NASDAQ profile domain, unverified'; }
     }
     const cur=(finR.currency)||'USD'; const cu=v=>cur==='USD'?money(v):(v==null?'—':cur+' '+Math.round(v).toLocaleString());
-    const tbl=(title,rows,tag,note)=> (rows&&rows.length)?`<div class="sec"><h3>${title}${tag?` <span class="tag">${tag}</span>`:''}</h3>${rows.map(r=>kv(esc(r.label), cu(r.value), r.asOf||'')).join('')}${note?`<div class="tag" style="margin-top:4px">${note}</div>`:''}</div>`:`<div class="sec"><h3>${title}</h3><div class="muted">Not separately tagged in XBRL.</div></div>`;
+    const tbl=(title,rows,tag,note)=> (rows&&rows.length)?`<div class="sec"><h3>${title}${tag?` <span class="src">${tag}</span>`:''}</h3>${rows.map(r=>kv(esc(r.label), cu(r.value), r.asOf||'')).join('')}${note?`<div class="src" style="margin-top:4px">${note}</div>`:''}</div>`:`<div class="sec"><h3>${title}</h3><div class="muted">Not separately tagged in XBRL.</div></div>`;
     const vol=(volR&&volR.days&&volR.days.length)?volChart(volR):'<div class="sec" style="grid-column:1/-1"><h3>90-day volume</h3><div class="muted">No daily price history available for this ticker.</div></div>';
     const people=(compR&&compR.parsed)||[];
     let team='<div class="sec"><h3>Leadership &amp; team</h3>';
@@ -271,42 +251,42 @@ async function loadDeep(){
     if(offR&&offR.officerChange8K) team+=kv('Last officer-change 8-K (5.02)', esc(offR.officerChange8K), 'buying window if a new CFO');
     team += (CUR.employees&&CUR.employees.count)?kv('Employees',(+CUR.employees.count).toLocaleString(),'10-K'):'';
     if(compR&&compR.proxyUrl){
-      team+=`<div class="tag" style="margin:8px 0 2px">Named executives — total pay · <a href="${esc(compR.proxyUrl)}" target="_blank" rel="noopener">proxy ${esc(compR.proxyDate||'')} ↗</a></div>`;
+      team+=`<div class="src" style="margin:8px 0 2px">Named executives — total pay · <a href="${esc(compR.proxyUrl)}" target="_blank" rel="noopener">proxy ${esc(compR.proxyDate||'')} ↗</a></div>`;
       team += people.length?people.map(p=>kv(esc(p.name), money(p.amount))).join(''):'<div class="muted">Could not parse the proxy table; open the proxy above for names and pay.</div>';
-    } else team+='<div class="tag" style="margin-top:6px">No DEF 14A proxy on file.</div>';
+    } else team+='<div class="src" style="margin-top:6px">No DEF 14A proxy on file.</div>';
     team+='</div>';
-    let cov='<div class="sec"><h3>Coverage &amp; ownership <span class="tag">NASDAQ</span></h3>';
+    let cov='<div class="sec"><h3>Coverage &amp; ownership <span class="src">NASDAQ</span></h3>';
     const anN=(anR&&anR.analystCount!=null)?anR.analystCount:null;
-    cov+=kv('Sell-side analysts', anN==null?'—':(anN===0?'<b style="color:#dc2626">0 — uncovered</b>':anN));
+    cov+=kv('Sell-side analysts', anN==null?'—':(anN===0?'<b class="bad">0 — uncovered</b>':anN));
     if(anR&&(anR.brokers||[]).length) cov+=kv('Covering brokers', esc(anR.brokers.join(', ')));
     cov+=kv('Institutional ownership', (instR&&instR.institutionalPct!=null)?instR.institutionalPct+'%':'—', instR&&instR.holders!=null?instR.holders+' holders':'');
     if(instR&&(instR.newPositions!=null||instR.soldOut!=null)) cov+=kv('Holder churn (qtr)', '+'+(instR.newPositions||0)+' new / −'+(instR.soldOut||0)+' sold out');
     cov+='</div>';
-    let irf='<div class="sec"><h3>Incumbent IR firm <span class="tag">EDGAR press releases</span></h3>';
+    let irf='<div class="sec"><h3>Incumbent IR firm <span class="src">EDGAR press releases</span></h3>';
     if(irR&&irR.verdict){
-      const vcol={'has-agency':'#b91c1c','stale-agency':'#ea580c','no-known-agency':'#166534','no-ir-presence':'#166534'}[irR.verdict]||'#475569';
-      irf+='<div style="font-weight:700;color:'+vcol+'">'+esc((irR.detectedFirm&&irR.detectedFirm.firm)||({'no-known-agency':'No known agency detected','no-ir-presence':'No IR presence in filings'}[irR.verdict]||irR.verdict))+'</div>';
-      irf+='<div class="muted" style="font-size:12px;margin-top:2px">'+esc((irR.verdictHelp||{})[irR.verdict]||'')+'</div>';
+      const vcls={'has-agency':'bad','stale-agency':'warn','no-known-agency':'good','no-ir-presence':'good'}[irR.verdict]||'muted';
+      irf+='<div class="'+vcls+'" style="font-weight:600">'+esc((irR.detectedFirm&&irR.detectedFirm.firm)||({'no-known-agency':'No known agency detected','no-ir-presence':'No IR presence in filings'}[irR.verdict]||irR.verdict))+'</div>';
+      irf+='<div class="muted" style="font-size:13px;margin-top:2px">'+esc((irR.verdictHelp||{})[irR.verdict]||'')+'</div>';
       if(irR.detectedFirm&&irR.detectedFirm.lastSeen) irf+=kv('Last seen', esc(irR.detectedFirm.lastSeen));
       if(irR.contactEmail) irf+=kv('IR contact in releases', esc(irR.contactEmail));
     } else irf+='<div class="muted">Check unavailable.</div>';
     irf+='</div>';
-    let vis='<div class="sec"><h3>Media visibility <span class="tag">Google News, 90d</span></h3>';
+    let vis='<div class="sec"><h3>Media visibility <span class="src">Google News, 90d</span></h3>';
     if(visR&&visR.realCount90d!=null){
       const rc=visR.realCount90d;
-      vis+=kv('Earned coverage (90d)', rc===0?'<b style="color:#dc2626">0 stories — invisible</b>':rc+' stories');
+      vis+=kv('Earned coverage (90d)', rc===0?'<b class="bad">0 stories — invisible</b>':rc+' stories');
       vis+=kv('Own press releases (90d)', visR.wireCount90d!=null?visR.wireCount90d:'—','newswires');
       if(visR.lastReal) vis+=kv('Last real mention', esc(visR.lastReal.date||''), esc(visR.lastReal.source||''));
-      else vis+='<div class="muted" style="font-size:12px;margin-top:4px">No earned coverage found at all.</div>';
-      if((visR.promoFlags||[]).length) vis+='<div style="margin-top:6px"><span class="flag">⚠ paid-promotion footprint: '+esc(visR.promoFlags[0].source||'')+'</span></div>';
+      else vis+='<div class="muted" style="font-size:13px;margin-top:4px">No earned coverage found at all.</div>';
+      if((visR.promoFlags||[]).length) vis+='<div style="margin-top:6px"><span class="flag">paid-promotion footprint: '+esc(visR.promoFlags[0].source||'')+'</span></div>';
     } else vis+='<div class="muted">Check unavailable.</div>';
     vis+='</div>';
-    let trad='<div class="sec"><h3>Short interest <span class="tag">FINRA</span></h3>';
+    let trad='<div class="sec"><h3>Short interest <span class="src">FINRA</span></h3>';
     const sd=(shortR&&shortR.shortShares!=null)?shortR:null;
     if(sd){ const wl=sd.windowFrom?('vs '+sd.windowFrom):'vs prior period'; trad+=kv('Short shares',(+sd.shortShares).toLocaleString(),sd.settlement||''); trad+=kv('Days to cover',sd.daysToCover!=null?sd.daysToCover:'—'); if(sd.windowChangePct!=null) trad+=kv('Change '+wl,(sd.windowChangePct>0?'+':'')+sd.windowChangePct+'%'); }
     else trad+='<div class="muted">No FINRA short interest on file for this symbol.</div>';
     trad+='</div>';
-    $('#deepOut').innerHTML=sigPanel(sigR)+pitchPanel(sigR,anR,instR,irR,volR,visR)+`<div class="panel"><div class="grid">
+    $('#deepOut').innerHTML=sigPanel(sigR)+pitchPanel(sigR,anR,instR,irR,volR,visR)+`<div class="panel"><div class="flow">
         ${team}
         ${cov}
         ${irf}
@@ -316,7 +296,7 @@ async function loadDeep(){
         ${tbl('Cash composition', finR.cash, 'SEC XBRL')}
         ${tbl('Operating costs (FY)', finR.operatingCosts, 'SEC XBRL','May not sum to total expenses.')}
       </div>${vol}
-      <div class="muted" style="font-size:11.5px;margin-top:10px">Breakdowns show the most recent value each item is tagged with in SEC XBRL; stale and untagged lines are hidden, so itemized rows may not sum to the total. Officer names come from Form 3/4/5 insider filings; analyst and institutional data from NASDAQ public pages; IR-firm detection scans press releases filed to EDGAR (partial coverage). Executive pay is parsed best-effort from the proxy. Not investment advice.</div></div>
+      <div class="muted" style="font-size:13px;margin-top:10px">Breakdowns show the most recent value each item is tagged with in SEC XBRL; stale and untagged lines are hidden, so itemized rows may not sum to the total. Officer names come from Form 3/4/5 insider filings; analyst and institutional data from NASDAQ public pages; IR-firm detection scans press releases filed to EDGAR (partial coverage). Executive pay is parsed best-effort from the proxy. Not investment advice.</div></div>
       ${holdersPanel(holdR,instR)}
       <div class="panel noprint">
         <button id="loadPeers" class="ghost">Compare to sector peers</button>
@@ -336,7 +316,7 @@ function holdersPanel(h, inst){
   const instList=(inst&&inst.institutionalHolders)||[];
   if(!ins.length && !out.length && !instList.length){
     const msg=secErr?'Ownership data was temporarily unavailable (SEC/NASDAQ did not respond in time) — re-run the report to retry.':'No disclosed holders found (no Form 3/4/5, 13D/13G or 13F on file). When a company has no recent filings, open its DEF 14A proxy for the beneficial-ownership table.';
-    return '<div class="panel"><div class="sec"><h3>Shareholders &amp; holdings <span class="tag">SEC 3/4/5 + 13D/13G + 13F</span></h3><div class="muted">'+msg+'</div></div></div>';
+    return '<div class="panel"><div class="sec"><h3>Shareholders &amp; holdings <span class="src">SEC 3/4/5 + 13D/13G + 13F</span></h3><div class="muted">'+msg+'</div></div></div>';
   }
   const contact=(r)=>{
     if(!r) return '';
@@ -346,62 +326,61 @@ function holdersPanel(h, inst){
     if(r.rocketreach) links.push(`<a href="${esc(r.rocketreach)}" target="_blank" rel="noopener">RocketReach ↗</a>`);
     if(r.hunter) links.push(`<a href="${esc(r.hunter)}" target="_blank" rel="noopener">Hunter ↗</a>`);
     if(r.apollo) links.push(`<a href="${esc(r.apollo)}" target="_blank" rel="noopener">Apollo ↗</a>`);
-    let o='<div style="display:flex;gap:8px;flex-wrap:wrap;font-size:11.5px">'+links.join('')+'</div>';
-    if((r.emailGuesses||[]).length) o+='<div class="muted" style="font-size:11px;margin-top:2px" title="Unverified pattern guess — verify via a finder link before using">guess: '+r.emailGuesses.map(esc).join(' · ')+'</div>';
+    let o='<div style="display:flex;gap:8px;flex-wrap:wrap;font-size:13px">'+links.join('')+'</div>';
+    if((r.emailGuesses||[]).length) o+='<div class="muted" style="font-size:13px;margin-top:2px" title="Unverified pattern guess — verify via a finder link before using">guess: '+r.emailGuesses.map(esc).join(' · ')+'</div>';
     return o;
   };
   const row=(x,isOut)=>{
-    const nm='<b>'+esc(x.name||x.holder)+'</b>'+(x.role?' <span class="muted" style="font-size:11px">'+esc(x.role)+'</span>':'');
-    const own=(!isOut&&x.ownership)?'<br><span class="muted" style="font-size:11px">'+esc(x.ownership)+'</span>':'';
-    const shares=isOut?'<span class="muted" style="font-size:11px">see filing</span>':(x.shares!=null?(+x.shares).toLocaleString():'—');
+    const nm='<b>'+esc(x.name||x.holder)+'</b>'+(x.role?' <span class="muted" style="font-size:13px">'+esc(x.role)+'</span>':'');
+    const own=(!isOut&&x.ownership)?'<br><span class="muted" style="font-size:13px">'+esc(x.ownership)+'</span>':'';
+    const shares=isOut?'<span class="muted" style="font-size:13px">see filing</span>':(x.shares!=null?(+x.shares).toLocaleString():'—');
     const val=isOut?'':(x.valueUsd!=null?money(x.valueUsd):'—');
     const src=x.filingUrl?`<a href="${esc(x.filingUrl)}" target="_blank" rel="noopener">${esc(x.form||'filing')} ${esc(x.asOf||x.date||'')} ↗</a>`:esc(((x.form||'')+' '+(x.asOf||x.date||'')).trim());
-    return `<tr style="border-bottom:1px solid #f1f5f9"><td style="padding:5px 8px;vertical-align:top">${nm}${own}</td><td style="padding:5px 8px;text-align:right;vertical-align:top;white-space:nowrap">${shares}</td><td style="padding:5px 8px;text-align:right;vertical-align:top;white-space:nowrap">${val}</td><td style="padding:5px 8px;vertical-align:top;white-space:nowrap;font-size:11.5px">${src}</td><td style="padding:5px 8px;vertical-align:top">${contact(x.research)}</td></tr>`;
+    return `<tr><td>${nm}${own}</td><td class="num">${shares}</td><td class="num">${val}</td><td>${src}</td><td>${contact(x.research)}</td></tr>`;
   };
-  const th='<tr style="text-align:left;border-bottom:1px solid #e2e8f0"><th style="padding:5px 8px">Holder</th><th style="padding:5px 8px;text-align:right">Shares</th><th style="padding:5px 8px;text-align:right">$ value</th><th style="padding:5px 8px">Filing / source</th><th style="padding:5px 8px">Contact research</th></tr>';
-  const instTh='<tr style="text-align:left;border-bottom:1px solid #e2e8f0"><th style="padding:5px 8px">Institution</th><th style="padding:5px 8px;text-align:right">Shares</th><th style="padding:5px 8px;text-align:right">$ value</th><th style="padding:5px 8px;text-align:right">Chg</th><th style="padding:5px 8px">As of</th></tr>';
+  const th='<tr><th>Holder</th><th class="num">Shares</th><th class="num">$ value</th><th>Filing / source</th><th>Contact research</th></tr>';
+  const instTh='<tr><th>Institution</th><th class="num">Shares</th><th class="num">$ value</th><th class="num">Chg</th><th>As of</th></tr>';
   const instRow=(x)=>{
     const nm=x.url?('<a href="'+esc(x.url)+'" target="_blank" rel="noopener">'+esc(x.holder)+' ↗</a>'):('<b>'+esc(x.holder)+'</b>');
     const sh=(x.sharesNum!=null)?x.sharesNum.toLocaleString():esc(x.shares||'—');
     const val=(x.valueUsd!=null)?money(x.valueUsd):'—';
     const c=String(x.changePct||''), cn=c.replace(/[^0-9.\-]/g,'');
-    const col=/^-/.test(cn)?'#dc2626':((/new/i.test(c)||/[1-9]/.test(cn))?'#166534':'#64748b');
-    return '<tr style="border-bottom:1px solid #f1f5f9"><td style="padding:5px 8px">'+nm+'</td><td style="padding:5px 8px;text-align:right;white-space:nowrap">'+sh+'</td><td style="padding:5px 8px;text-align:right;white-space:nowrap">'+val+'</td><td style="padding:5px 8px;text-align:right;white-space:nowrap;font-size:11.5px;color:'+col+'">'+esc(c)+'</td><td style="padding:5px 8px;white-space:nowrap;font-size:11.5px">'+esc(x.date||'')+'</td></tr>';
+    const cls=/^-/.test(cn)?'bad':((/new/i.test(c)||/[1-9]/.test(cn))?'good':'muted');
+    return '<tr><td>'+nm+'</td><td class="num">'+sh+'</td><td class="num">'+val+'</td><td class="num '+cls+'">'+esc(c)+'</td><td>'+esc(x.date||'')+'</td></tr>';
   };
-  let html='<div class="panel"><div class="sec" style="grid-column:1/-1"><h3>Shareholders &amp; holdings <span class="tag">SEC 3/4/5 + 13D/13G + 13F</span></h3>';
-  if(secErr) html+='<div class="tag" style="color:#b45309;margin:4px 0">SEC insider / &gt;5% data was temporarily unavailable — showing institutional holders only. Re-run to retry.</div>';
+  let html='<div class="panel"><div class="sec" style="grid-column:1/-1"><h3>Shareholders &amp; holdings <span class="src">SEC 3/4/5 + 13D/13G + 13F</span></h3>';
+  if(secErr) html+='<div class="warn" style="margin:4px 0">SEC insider / &gt;5% data was temporarily unavailable — showing institutional holders only. Re-run to retry.</div>';
   if(ins.length){
-    html+='<div class="tag" style="margin:4px 0">Insiders — officers, directors &amp; 10% owners (Form 3/4/5). $ value = shares × '+((h&&h.priceUsed!=null)?('current price $'+esc(h.priceUsed)):'last filed trade price')+'.</div>';
-    html+='<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:13px">'+th+ins.map(x=>row(x,false)).join('')+'</table></div>';
+    html+='<div class="src" style="margin:4px 0">Insiders — officers, directors &amp; 10% owners (Form 3/4/5). $ value = shares × '+((h&&h.priceUsed!=null)?('current price $'+esc(h.priceUsed)):'last filed trade price')+'.</div>';
+    html+='<div class="mini"><table>'+th+ins.map(x=>row(x,false)).join('')+'</table></div>';
   }
   if(instList.length){
     const n=instList.length;
-    html+='<div class="tag" style="margin:12px 0 4px">Institutional holders — funds &amp; asset managers (13F, via NASDAQ)'+((inst&&inst.institutionalPct!=null)?' · '+esc(inst.institutionalPct)+'% of shares held':'')+' · '+n+' shown'+(n>=100?' (top 100 by value)':'')+'.</div>';
-    html+='<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:13px">'+instTh+instList.map(instRow).join('')+'</table></div>';
+    html+='<div class="src" style="margin:12px 0 4px">Institutional holders — funds &amp; asset managers (13F, via NASDAQ)'+((inst&&inst.institutionalPct!=null)?' · '+esc(inst.institutionalPct)+'% of shares held':'')+' · '+n+' shown'+(n>=100?' (top 100 by value)':'')+'.</div>';
+    html+='<div class="mini"><table>'+instTh+instList.map(instRow).join('')+'</table></div>';
   }
   if(out.length){
-    html+='<div class="tag" style="margin:12px 0 4px">Outside &gt;5% holders (SC 13D/13G). Open the filing for the exact share count &amp; percentage.</div>';
-    html+='<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:13px">'+th+out.map(x=>row(x,true)).join('')+'</table></div>';
+    html+='<div class="src" style="margin:12px 0 4px">Outside &gt;5% holders (SC 13D/13G). Open the filing for the exact share count &amp; percentage.</div>';
+    html+='<div class="mini"><table>'+th+out.map(x=>row(x,true)).join('')+'</table></div>';
   }
-  html+='<div class="muted" style="font-size:11px;margin-top:8px">Disclosed holders only — insiders (Form 3/4/5), &gt;5% owners (13D/13G) and institutions (13F). Retail shares held in street name (via DTC/Cede &amp; Co) are not publicly disclosed anywhere, so a complete holder-by-holder cap table isn\'t obtainable. '+esc((h&&h.contactNote)||'')+'</div>';
+  html+='<div class="muted" style="font-size:13px;margin-top:8px">Disclosed holders only — insiders (Form 3/4/5), &gt;5% owners (13D/13G) and institutions (13F). Retail shares held in street name (via DTC/Cede &amp; Co) are not publicly disclosed anywhere, so a complete holder-by-holder cap table isn\'t obtainable. '+esc((h&&h.contactNote)||'')+'</div>';
   html+='</div></div>';
   return html;
 }
 function sigPanel(s){
   if(!s||s.score==null) return '';
-  const colors={Hot:'#dc2626',Warm:'#ea580c',Watch:'#0891b2',Low:'#64748b',Avoid:'#374151'};
-  const c=colors[s.tier]||'#64748b';
-  const chips=(s.matched||[]).map(m=>`<span class="flag" style="background:#eef2ff;color:#3730a3">${esc(m)}</span>`).join(' ');
+  const cls='tier-'+esc(s.tier||'Low');
+  const chips=(s.matched||[]).map(m=>`<span class="flag info">${esc(m)}</span>`).join(' ');
   const cauts=(s.cautions||[]).map(m=>`<span class="flag">${esc(m)}</span>`).join(' ');
   let sub=(s.need!=null&&s.ability!=null)?`Need ${s.need}/100 × Ability-to-pay ${s.ability}${s.timing!=null?` × Timing ${s.timing}`:''} ${esc((s.abilityNotes||[]).join(' · '))}`:'';
   if(s.timingWindows){const tw=s.timingWindows;const open=Object.entries({'financing':tw.financing,'new leadership':tw.governance,'compliance clock':tw.compliance,'market debut':tw.marketDebut}).filter(([k,v])=>v>=0.5).map(([k,v])=>k+' ('+Math.round(v*100)+'%)');if(open.length)sub+=' · open windows: '+esc(open.join(', '));else sub+=' · no active trigger window — chronic-need lead';}
   return `<div class="panel"><div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
-      <div style="font-size:30px;font-weight:800;color:${c};line-height:1">${s.score}<span style="font-size:13px;color:#64748b;font-weight:600">/100</span></div>
-      <div><div style="font-weight:700;color:${c}">${esc(s.tier)} — IR lead score</div>
-      <div class="muted" style="font-size:12px">${sub||'Visibility need × ability to fund a retainer, all from public filings.'}</div></div></div>
-      ${s.partial?'<div class="muted" style="font-size:12px;margin-top:6px;color:#b45309">⚠ EDGAR search was flaky during scoring — going-concern/toxic checks may be missing. Re-run for a complete score.</div>':''}
+      <div class="scorenum ${cls}">${s.score}<span>/100</span></div>
+      <div><div class="${cls}">${esc(s.tier)} IR lead score</div>
+      <div class="muted" style="font-size:13px">${sub||'Visibility need × ability to fund a retainer, all from public filings.'}</div></div></div>
+      ${s.partial?'<div class="warn" style="margin-top:6px">EDGAR search was flaky during scoring — going-concern/toxic checks may be missing. Re-run for a complete score.</div>':''}
       <div style="margin-top:10px;line-height:2">${chips||'<span class="muted">No elevated need signals found.</span>'}</div>
-      ${cauts?`<div style="margin-top:6px;line-height:2"><span class="tag">CAUTIONS</span> ${cauts}</div>`:''}</div>`;
+      ${cauts?`<div style="margin-top:6px;line-height:2"><span class="src">Cautions</span> ${cauts}</div>`:''}</div>`;
 }
 function pitchPanel(s,anR,instR,irR,volR,visR){
   const sg=(s&&s.signals)||{};
@@ -427,7 +406,7 @@ function pitchPanel(s,anR,instR,irR,volR,visR){
   else if(irR&&irR.verdict==='stale-agency'&&irR.detectedFirm) bullets.push('<b>'+esc(irR.detectedFirm.firm)+' last seen '+esc(irR.detectedFirm.lastSeen||'')+'</b> — possible agency churn; re-pitch window.');
   else if(irR&&irR.verdict==='has-agency'&&irR.detectedFirm) bullets.push('<b>Incumbent: '+esc(irR.detectedFirm.firm)+'.</b> Displacement play — "what has the current program delivered?"');
   if(!bullets.length) return '';
-  return '<div class="panel"><h3 style="margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#475569">Pitch angles — why they need IR now</h3><ul style="margin:6px 0 0 18px;padding:0;line-height:1.7;font-size:13.5px">'+bullets.map(b=>'<li>'+b+'</li>').join('')+'</ul><div class="muted" style="font-size:11.5px;margin-top:6px">Auto-generated from public filings and market data. Verify before quoting on a call.</div></div>';
+  return '<div class="panel"><h3 class="sub">Why they may need IR now</h3><ul style="margin:6px 0 0 18px;padding:0;line-height:1.7">'+bullets.map(b=>'<li>'+b+'</li>').join('')+'</ul><div class="muted" style="font-size:13px;margin-top:6px">Auto-generated from public filings and market data. Verify before quoting on a call.</div></div>';
 }
 function volChart(v){
   const days=v.days||[]; if(!days.length) return '';
@@ -436,12 +415,12 @@ function volChart(v){
   const prices=days.map(d=>d.close); const pmin=Math.min(...prices),pmax=Math.max(...prices);
   const pts=days.map((d,i)=>{const x=pad+i*bw+bw/2;const y=h-2-((d.close-pmin)/((pmax-pmin)||1))*(h-20);return x.toFixed(1)+','+y.toFixed(1);}).join(' ');
   const a=days[0].date,b=days[days.length-1].date;
-  return `<div class="sec" style="grid-column:1/-1"><h3>90-day daily volume &amp; price <span class="tag">${esc(v.source||'')}</span></h3>
-    <svg viewBox="0 0 ${w} ${h}" width="100%" style="border:1px solid var(--line);border-radius:8px;background:#fcfdff">
-      <g fill="#c7d2fe">${bars}</g>
-      <polyline points="${pts}" fill="none" stroke="#2563eb" stroke-width="1.5"/>
+  return `<div class="sec" style="grid-column:1/-1"><h3>90-day daily volume &amp; price <span class="src">${esc(v.source||'')}</span></h3>
+    <svg viewBox="0 0 ${w} ${h}" class="chart" role="img" aria-label="Daily volume and price, last 90 trading days">
+      <g class="vol">${bars}</g>
+      <polyline points="${pts}" class="price"/>
     </svg>
-    <div class="muted" style="font-size:12px;margin-top:4px">${esc(a)} to ${esc(b)} · avg volume ${v.avgVolume?(+v.avgVolume).toLocaleString():'—'}/day · price $${pmin.toFixed(2)}–$${pmax.toFixed(2)} · bars = volume, line = price</div>
+    <div class="muted" style="font-size:13px;margin-top:4px">${esc(a)} to ${esc(b)} · avg volume ${v.avgVolume?(+v.avgVolume).toLocaleString():'—'}/day · price $${pmin.toFixed(2)}–$${pmax.toFixed(2)} · bars = volume, line = price</div>
   </div>`;
 }
 async function loadPeers(){
@@ -470,10 +449,10 @@ async function loadPeers(){
     const medAdv=advs.length?advs[Math.floor(advs.length/2)]:null;
     const fmt=v=>v==null?'—':(v>=1e6?('$'+(v/1e6).toFixed(1)+'M'):('$'+Math.round(v/1000)+'K'));
     $('#peersOut').innerHTML='<div class="sec" style="margin-top:10px"><h3>Sector peers ('+esc((me||{}).Sector||'nearest caps')+')</h3>'+
-      '<table style="width:100%;border-collapse:collapse;font-size:13px"><tr style="text-align:left;color:#64748b;font-size:11px;text-transform:uppercase"><th>Peer</th><th>Mkt cap</th><th>Analysts</th><th>$ volume/day</th></tr>'+
-      data.map(p=>'<tr><td style="padding:4px 8px 4px 0"><b>'+esc(p.t)+'</b> <span class="muted">'+esc((p.name||'').slice(0,34))+'</span></td><td>'+money(p.cap)+'</td><td>'+(p.analysts==null?'—':p.analysts)+'</td><td>'+fmt(p.adv)+'</td></tr>').join('')+
-      '<tr style="border-top:2px solid var(--line)"><td style="padding:4px 8px 4px 0"><b>'+esc(d.ticker)+' (you)</b></td><td>'+money(capRaw)+'</td><td><b>'+(myAn==null?'—':myAn)+'</b></td><td><b>'+fmt(myAdv)+'</b></td></tr></table>'+
-      ((medAdv&&myAdv!=null)?'<div class="tag" style="margin-top:6px">Talking point: median peer trades '+fmt(medAdv)+'/day vs your '+fmt(myAdv)+(medAdv>myAdv?' — '+(medAdv/Math.max(1,myAdv)).toFixed(1)+'× your liquidity. That gap is the pitch.':'.')+'</div>':'')+'</div>';
+      '<div class="mini"><table><tr><th>Peer</th><th>Mkt cap</th><th>Analysts</th><th>$ volume/day</th></tr>'+
+      data.map(p=>'<tr><td><b>'+esc(p.t)+'</b> <span class="muted">'+esc((p.name||'').slice(0,34))+'</span></td><td>'+money(p.cap)+'</td><td>'+(p.analysts==null?'—':p.analysts)+'</td><td>'+fmt(p.adv)+'</td></tr>').join('')+
+      '<tr class="me"><td><b>'+esc(d.ticker)+' (this company)</b></td><td>'+money(capRaw)+'</td><td><b>'+(myAn==null?'—':myAn)+'</b></td><td><b>'+fmt(myAdv)+'</b></td></tr></table></div>'+
+      ((medAdv&&myAdv!=null)?'<div class="src" style="margin-top:6px">Talking point: median peer trades '+fmt(medAdv)+'/day vs your '+fmt(myAdv)+(medAdv>myAdv?' — '+(medAdv/Math.max(1,myAdv)).toFixed(1)+'× your liquidity. That gap is the pitch.':'.')+'</div>':'')+'</div>';
     $('#toolsStatus').textContent='';
   }catch(e){$('#toolsStatus').innerHTML='<span class="err">'+esc(e.message||e)+'</span>';}
   finally{btn.disabled=false;}
@@ -502,16 +481,16 @@ function draftEmail(){
     "That's the exact gap we close for companies your size — investor targeting, sell-side introductions and a disciplined comms cadence. [ONE-SENTENCE CASE STUDY WITH A NUMBER].\n\n"+
     'Worth a 15-minute call this week?\n\n'+
     '[Your name]\n[Firm] · [phone] · [email]';
-  $('#draftOut').innerHTML='<div class="sec" style="margin-top:10px"><h3>First-touch draft <span class="tag">from public filings — verify before sending; CAN-SPAM: real headers, address & opt-out</span></h3>'+
-    '<div class="tag" style="margin:4px 0">To: '+esc(person||'CEO/CFO — see Leadership section')+' · Subject: '+esc(subject)+'</div>'+
-    '<textarea id="draftText" style="width:100%;min-height:210px;font:13px/1.5 -apple-system,sans-serif;border:1px solid var(--line);border-radius:8px;padding:10px">'+esc(body)+'</textarea>'+
-    '<div style="margin-top:6px"><button class="ghost" onclick="navigator.clipboard.writeText(document.getElementById(\'draftText\').value).then(()=>this.textContent=\'Copied ✓\')">Copy</button> '+
-    '<a class="ghost" style="padding:10px 16px;border-radius:8px;background:var(--chip);text-decoration:none;color:var(--ink)" href="mailto:?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(body)+'">Open in mail app</a></div></div>';
+  $('#draftOut').innerHTML='<div class="sec" style="margin-top:10px"><h3>First-touch draft <span class="src">from public filings — verify before sending; CAN-SPAM: real headers, address & opt-out</span></h3>'+
+    '<div class="src" style="margin:4px 0">To: '+esc(person||'CEO/CFO — see Leadership section')+' · Subject: '+esc(subject)+'</div>'+
+    '<textarea id="draftText" aria-label="Draft email" style="min-height:230px">'+esc(body)+'</textarea>'+
+    '<div style="margin-top:6px"><button class="ghost" onclick="navigator.clipboard.writeText(document.getElementById(\'draftText\').value).then(()=>this.textContent=\'Copied\')">Copy</button> '+
+    '<a class="btn ghost" href="mailto:?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(body)+'">Open in mail app</a></div></div>';
 }
-$('#go').onclick=build; $('#pdf').onclick=()=>window.print(); $('#csv').onclick=downloadCSV;
-$('#t').addEventListener('keydown',e=>{if(e.key==='Enter')build();});
+$('#find').onsubmit=e=>{e.preventDefault();build();};
+document.querySelectorAll('[data-try]').forEach(b=>b.onclick=()=>{$('#t').value=b.dataset.try;build();});
+ $('#pdf').onclick=()=>window.print(); $('#csv').onclick=downloadCSV;
 const p=new URLSearchParams(location.search).get('t'); if(p){$('#t').value=p; build();}
-(function(){var b=document.getElementById('theme');function u(){if(b)b.textContent=document.body.classList.contains('dark')?'☀ Light':'☾ Dark';}if(localStorage.getItem('theme')==='dark')document.body.classList.add('dark');u();if(b)b.onclick=function(){document.body.classList.toggle('dark');localStorage.setItem('theme',document.body.classList.contains('dark')?'dark':'light');u();};})();
 </script>
 </body>
 </html>
