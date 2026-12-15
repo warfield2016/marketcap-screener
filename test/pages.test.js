@@ -39,3 +39,40 @@ test("size chart converts between dollars and position", () => {
   assert.equal(bandText(0, 50), "worth up to $50M");
   assert.equal(bandText(200000, NOMAX), "worth $200B or more");
 });
+
+// Runs the API with a fake NASDAQ: reply(exchange, callNumber) is the JSON body.
+async function screen(reply, ms = 27000) {
+  const m = { exports: {} }, calls = {};
+  const fake = async (url) => {
+    const ex = new URL(url).searchParams.get("exchange");
+    calls[ex] = (calls[ex] || 0) + 1;
+    const n = calls[ex];
+    return { ok: true, status: 200, headers: { get: () => null }, json: async () => reply(ex, n) };
+  };
+  new Function("module", "exports", "require", "fetch", read("api/screener.js").replace("+ 27000", "+ " + ms))(m, m.exports, require, fake);
+  const res = { setHeader() {}, status(c) { this.code = c; return this; }, json(o) { this.body = o; return this; } };
+  await m.exports({ query: { min: "0", max: "100000000" } }, res);
+  return res;
+}
+const rowsFor = (ex) => ({ data: { rows: [{ symbol: ex.toUpperCase(), name: ex + " Inc.", marketCap: "5000000" }] } });
+
+test("screener gives up when NASDAQ stalls halfway through a reply", async () => {
+  const res = await screen(() => new Promise(() => {}), 50);
+  assert.equal(res.code, 502);
+  assert.match(res.body.detail, /stopped responding/);
+});
+
+test("screener retries an exchange that comes back empty, and never hides it", async () => {
+  const once = await screen((ex, n) => (ex === "nyse" && n === 1 ? { data: null } : ex === "amex" && n === 1 ? { data: { rows: [{ symbol: "A", marketCap: "" }] } } : rowsFor(ex)));
+  assert.equal(once.code, 200);
+  assert.equal(once.body.count, 3);
+  const always = await screen((ex) => (ex === "nyse" ? { data: null } : rowsFor(ex)));
+  assert.equal(always.code, 502);
+  assert.match(always.body.detail, /no companies for NYSE/);
+});
+
+// A blank capture compresses to almost nothing; a drawn icon or picture does not.
+test("icon and share images are not blank", () => {
+  for (const [f, min] of [["assets/apple-touch-icon.png", 2000], ["assets/share.png", 20000], ["favicon.ico", 500]])
+    assert.ok(fs.statSync(path.join(root, f)).size > min, f + " looks blank");
+});

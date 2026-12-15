@@ -74,21 +74,36 @@ async function warmCookies() {
   }
 }
 
-async function fetchExchange(ex, cookie) {
+// fetchT only limits the wait for headers; NASDAQ sometimes stalls mid-body.
+function within(promise, ms) {
+  let t;
+  const limit = new Promise((_, no) => { t = setTimeout(() => no(new Error("NASDAQ stopped responding")), Math.max(0, ms)); });
+  return Promise.race([promise, limit]).finally(() => clearTimeout(t));
+}
+
+async function fetchExchange(ex, cookie, deadline) {
   const url =
     "https://api.nasdaq.com/api/screener/stocks?tableonly=true&download=true&exchange=" +
     ex;
   const headers = Object.assign({}, BROWSER_HEADERS);
   if (cookie) headers.Cookie = cookie;
   let lastErr;
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 4; attempt++) {
     try {
       const r = await fetchT(url, { headers }, 9000);
-      if (r.ok) return extractRows(await r.json());
-      lastErr = new Error("upstream HTTP " + r.status + " for " + ex);
-      lastErr.status = r.status;
-      if (r.status < 500 && r.status !== 403 && r.status !== 429) break;
+      if (r.ok) {
+        // Now and then an exchange comes back 200 but with nothing usable. No
+        // exchange is empty, so retry, then fail rather than quietly leave it out.
+        const rows = extractRows(await within(r.json(), deadline - Date.now()));
+        if (rows.some((x) => parseMoney(x.marketCap != null ? x.marketCap : x.marketcap) > 0)) return rows;
+        lastErr = new Error("NASDAQ sent no companies for " + EXCHANGE_LABEL[ex]);
+      } else {
+        lastErr = new Error("upstream HTTP " + r.status + " for " + ex);
+        lastErr.status = r.status;
+      }
+      if (!r.ok && r.status < 500 && r.status !== 403 && r.status !== 429) break;
     } catch (e) { lastErr = e; }
+    if (Date.now() + 2000 > deadline) break;
     await new Promise((s) => setTimeout(s, 600));
   }
   throw lastErr || new Error("fetch failed for " + ex);
@@ -122,9 +137,10 @@ module.exports = async (req, res) => {
   if (!exchanges.length) exchanges = ["nasdaq", "nyse", "amex"];
 
   try {
+    const deadline = Date.now() + 27000; // inside the 30 s maxDuration
     const cookie = await warmCookies();
     const results = await Promise.all(
-      exchanges.map(async (ex) => ({ ex, rows: await fetchExchange(ex, cookie) }))
+      exchanges.map(async (ex) => ({ ex, rows: await fetchExchange(ex, cookie, deadline) }))
     );
 
     const seen = new Set();
@@ -168,7 +184,11 @@ module.exports = async (req, res) => {
       return res.status(200).send(toCSV(out));
     }
 
-    res.setHeader("Cache-Control", "s-maxage=300, stale-while-revalidate=3600");
+    // The page's whole-market load takes ~7 s cold, so the CDN may answer it with
+    // a copy up to a day old while it fetches a new one. The page shows the
+    // data's time and reloads once if the copy is old.
+    const wholeMarket = min <= 0 && max >= 1e14;
+    res.setHeader("Cache-Control", "s-maxage=300, stale-while-revalidate=" + (wholeMarket ? 86400 : 3600));
     return res.status(200).json({
       count: out.length,
       min,
