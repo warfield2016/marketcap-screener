@@ -6,7 +6,7 @@ them by a two-axis score (visibility need × ability to pay a retainer), and
 arms the first call with contacts and talking points — built entirely on
 free, key-less public data (SEC EDGAR, NASDAQ public JSON, Google News RSS).
 
-Live app: `https://marketcap-screener-web.vercel.app`
+Live app: `https://market-cap.warfield.ai`
 Local: `node dev-server.js` → http://localhost:3210
 
 ---

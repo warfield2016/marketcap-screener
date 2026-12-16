@@ -2,7 +2,7 @@
 
 [![tests](https://github.com/warfield2016/marketcap-screener/actions/workflows/test.yml/badge.svg)](https://github.com/warfield2016/marketcap-screener/actions/workflows/test.yml)
 
-**Live:** https://marketcap-screener-web.vercel.app
+**Live:** https://market-cap.warfield.ai
 
 A web app for finding and qualifying **investor-relations leads** among US
 micro/small-cap public companies — built entirely on free, key-less public
